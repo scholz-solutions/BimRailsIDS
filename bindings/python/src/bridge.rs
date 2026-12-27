@@ -3,7 +3,7 @@
 use bimrails_ids::{Part, edit, find_all};
 use pyo3::IntoPyObjectExt;
 use pyo3::conversion::FromPyObjectOwned;
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::pybacked::PyBackedStr;
 use pyo3::types::{PyDict, PyString, PyTuple};
@@ -163,6 +163,11 @@ impl<'py, T: FromPyObjectOwned<'py>> FromPyObject<'_, 'py> for Tuple<T> {
     );
 
     fn extract(object: Borrowed<'_, 'py, PyAny>) -> PyResult<Self> {
+        // A `str` is a sequence too, so type checkers accept it.
+        if object.is_instance_of::<PyString>() {
+            let reason = "expected several values, e.g. a list, and not a `str`";
+            return Err(PyTypeError::new_err(reason));
+        }
         object.extract().map(Self)
     }
 }
@@ -175,12 +180,12 @@ pub enum Replacement<T> {
 }
 
 impl<T> Replacement<T> {
-    /// Puts the value into the field, if there is one.
-    pub fn put(self, field: &mut impl Bridge<Object = T>) -> PyResult<()> {
-        if let Self::Value(value) = self {
-            *field = Bridge::from_python(value)?;
+    /// The value, or else a copy of that of the field.
+    pub fn or<F: Bridge<Object = T> + Clone>(self, field: &F) -> PyResult<F> {
+        match self {
+            Self::None => Ok(field.clone()),
+            Self::Value(value) => F::from_python(value),
         }
-        Ok(())
     }
 }
 
@@ -247,7 +252,14 @@ impl<'py> Functions<'py> {
                     if result.is_ok() {
                         result = change
                             .call1((value.clone().to_python(),))
-                            .and_then(|new| part_in(&new))
+                            .and_then(|new| {
+                                let part = part_in(&new);
+                                part.inspect_err(|error| {
+                                    let note = "returned by `change`";
+                                    // Without the note, the error is still right.
+                                    _ = error.add_note(new.py(), note);
+                                })
+                            })
                             .map(|new| *value = new);
                     }
                 });
@@ -266,6 +278,13 @@ impl<'py> Functions<'py> {
             },
         }
     }
+}
+
+/// The error for an object that is no `class` and cannot stand for one.
+pub fn wrong_type(object: &Bound<'_, PyAny>, class: &str) -> PyResult<PyErr> {
+    let own = object.get_type().qualname()?;
+    let reason = format!("`{own}` is no `{class}`, and only a `str` can be a text or number");
+    Ok(PyTypeError::new_err(reason))
 }
 
 fn part_in<'py, T: Bridge<Object: FromPyObjectOwned<'py>>>(

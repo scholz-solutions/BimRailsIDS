@@ -8,9 +8,8 @@
 //! - `crate::xml::binding::Binding` holds where the values are located in the XML. Reading
 //!   and writing use it.
 //!
-//! The annotations are documented at the fields of `annotations::Container`,
-//! `annotations::Field` and `annotations::Variant`, and the syntax of conditions in
-//! `condition`.
+//! The annotations are documented at the fields of `annotations::Field` and
+//! `annotations::Variant`, and the syntax of conditions in `condition`.
 //!
 //! What a type stands for depends on its annotations:
 //!
@@ -81,7 +80,7 @@ fn tables(name: &Ident, entries: &[Entry]) -> TokenStream {
 fn read_and_write(name: &Ident, read: &TokenStream, write: &TokenStream) -> TokenStream {
     quote! {
         impl crate::xml::read::Read for #name {
-            fn read(element: &crate::xml::tree::Element, cx: &crate::rules::Cx<'_>) -> Option<Self> {
+            fn read(element: &crate::xml::tree::Element) -> Option<Self> {
                 #read
             }
         }
@@ -90,7 +89,6 @@ fn read_and_write(name: &Ident, read: &TokenStream, write: &TokenStream) -> Toke
             fn write(
                 &self,
                 element: &mut crate::xml::tree::Element,
-                cx: &crate::rules::Cx<'_>,
             ) {
                 #write
             }
@@ -110,12 +108,12 @@ fn structure(name: &Ident, fields: &[Field]) -> Result<TokenStream> {
         &quote! {
             Some(Self {
                 #(#idents: crate::xml::read::ReadField::read_field(
-                    &#bindings[#index], element, cx,
+                    &#bindings[#index], element,
                 ),)*
             })
         },
         &quote! {
-            crate::xml::write::write_struct(#bindings, &[#(&self.#idents),*], element, cx);
+            crate::xml::write::write_struct(#bindings, &[#(&self.#idents),*], element);
         },
     );
     Ok(quote! {
@@ -153,10 +151,10 @@ fn choice(name: &Ident, variants: &[Variant]) -> Result<TokenStream> {
         parts.push(quote!(Self::#ident(value) => vec![(#member, &*#unboxed value)]));
         parts_mut.push(quote!(Self::#ident(value) => vec![&mut *#unboxed value]));
         reads.push(quote!(Some(#i) => {
-            <#ty as crate::xml::read::Read>::read(element, &#member.cx(cx)).map(Self::#ident)
+            <#ty as crate::xml::read::Read>::read(element).map(Self::#ident)
         }));
         writes.push(quote!(Self::#ident(value) => {
-            crate::xml::write::write_member(&#bindings[#i], &[value], element, cx);
+            crate::xml::write::write_member(&#bindings[#i], &[value], element);
         }));
     }
     let xml = read_and_write(
@@ -240,9 +238,13 @@ fn value_list(name: &Ident, variants: &[Variant]) -> Result<TokenStream> {
             .to_owned();
         },
     );
+    let list = idents.iter().zip(&values);
+    let list = list.map(|(ident, value)| format!(" - `{ident}`: `{value}`"));
     Ok(quote! {
         impl #name {
-            /// The text of the value, as in the documentation of its variant.
+            /// The text of the value, as in Python:
+            ///
+            #(#[doc = #list])*
             #[must_use]
             pub fn as_str(&self) -> &str {
                 match self {

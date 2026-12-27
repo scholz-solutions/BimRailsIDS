@@ -4,13 +4,13 @@ use std::borrow::Cow;
 use std::error::Error as _;
 
 use quick_xml::NsReader;
+use quick_xml::XmlVersion;
 use quick_xml::encoding::{self, DetectedEncoding, detect_encoding};
-use quick_xml::escape::resolve_predefined_entity;
-use quick_xml::events::{BytesRef, BytesStart, Event};
+use quick_xml::escape::unescape;
+use quick_xml::events::{BytesStart, Event};
 use quick_xml::name::{Namespace, NamespaceResolver, QName, ResolveResult};
 
 use crate::Error;
-use crate::format::is_xml_char;
 
 /// How deep elements may be nested. Real files stay far below this. The limit turns a broken
 /// file into an error instead of a stack overflow.
@@ -30,11 +30,14 @@ const NAMESPACES: [(&str, &str); 3] = [
     ("xsi", "http://www.w3.org/2001/XMLSchema-instance"),
 ];
 
+/// The name of the elements that have another namespace, or none.
+const FOREIGN: &str = "{}";
+
 /// An element, or an attribute, which is stored as a child whose name starts with `@`.
 ///
 /// Names do not depend on the prefixes of the file. Those of IDS and the attributes without a
-/// prefix are bare, e.g. `info` and `@name`. Others have the prefix `xs:` or `xsi:`, or else
-/// their namespace in braces.
+/// prefix are bare, e.g. `info` and `@name`. Others have the prefix `xs:` or `xsi:`. All other
+/// elements are called [`FOREIGN`], and all other attributes are left out.
 #[derive(Default)]
 pub(crate) struct Element {
     pub(crate) name: Cow<'static, str>,
@@ -80,15 +83,10 @@ impl Element {
 
 /// Parses a document into its root element.
 ///
-/// Errors that leave the content clear are accepted:
+/// The errors are those of `quick-xml`. This module does not repair XML. It only adds what the
+/// parser does not check, but a tree needs: one root element, whose end tag is not missing.
 ///
-/// - Characters that XML forbids are dropped, also as a reference like `&#0;`.
-/// - A `&` that starts no known reference is text. The names of HTML such as `&nbsp;` are
-///   known.
-/// - Attributes may be repeated or lack the quotes.
-/// - Text outside the root element is ignored.
-///
-/// A missing or wrong end tag is an error, because the file may be truncated.
+/// `quick-xml` can accept a lone `&` as text, and it knows the names of HTML such as `&nbsp;`.
 pub(crate) fn parse(data: &[u8]) -> Result<Element, Error> {
     let text = decode(data)?;
     let mut reader = NsReader::from_str(&text);
@@ -98,11 +96,8 @@ pub(crate) fn parse(data: &[u8]) -> Result<Element, Error> {
     // The first entry is an artificial parent of the root element.
     let mut open = vec![Element::default()];
     loop {
-        let event = reader.read_event().map_err(|error| {
-            // Only the source of the error says what is wrong.
-            let reason = error.source().map(ToString::to_string);
-            Error::new("XML", reason.unwrap_or_else(|| error.to_string()))
-        })?;
+        let event = reader.read_event();
+        let event = event.map_err(|it| error_at(&text, reader.error_position(), reason(&it)))?;
         let Some(current) = open.last_mut() else {
             break;
         };
@@ -110,9 +105,12 @@ pub(crate) fn parse(data: &[u8]) -> Result<Element, Error> {
             Event::Start(tag) => {
                 if open.len() > MAX_DEPTH {
                     let reason = format!("elements nested deeper than {MAX_DEPTH}");
-                    return Err(Error::new("XML", reason));
+                    return Err(error_at(&text, reader.buffer_position(), reason));
                 }
-                open.push(start(&tag, reader.resolver()));
+                let element = start(&tag, reader.resolver());
+                let element =
+                    element.map_err(|it| error_at(&text, reader.buffer_position(), reason(&it)))?;
+                open.push(element);
             }
             Event::End(_) => {
                 if let Some(closed) = open.pop()
@@ -121,9 +119,10 @@ pub(crate) fn parse(data: &[u8]) -> Result<Element, Error> {
                     parent.children.push(closed);
                 }
             }
-            Event::Text(text) => push(&mut current.text, &text.xml10_content()),
-            Event::CData(text) => push(&mut current.text, &text.xml10_content()),
-            Event::GeneralRef(entity) => push_entity(&mut current.text, &entity),
+            Event::Text(text) => current.text.push_str(&text.xml10_content()),
+            Event::CData(text) => current.text.push_str(&text.xml10_content()),
+            Event::GeneralRef(entity) => push_entity(&mut current.text, &entity)
+                .map_err(|it| error_at(&text, reader.buffer_position(), reason(&it)))?,
             Event::Eof => break,
             Event::Empty(_)
             | Event::Comment(_)
@@ -139,10 +138,7 @@ pub(crate) fn parse(data: &[u8]) -> Result<Element, Error> {
     match (roots.next(), roots.next()) {
         (Some(root), None) => Ok(root),
         (None, _) => Err(Error::new("XML", "this is not an XML file")),
-        (_, Some(second)) => {
-            let reason = format!("second root element {}", second.name);
-            Err(Error::new("XML", reason))
-        }
+        (_, Some(_)) => Err(Error::new("XML", "more than one root element")),
     }
 }
 
@@ -156,7 +152,7 @@ fn decode(data: &[u8]) -> Result<Cow<'_, str>, Error> {
     } else if let Ok(text) = str::from_utf8(data) {
         return Ok(text.into());
     } else if let Ok(Event::Decl(declaration)) =
-        quick_xml::Reader::from_str(String::from_utf8_lossy(data).trim_ascii_start()).read_event()
+        quick_xml::Reader::from_str(&String::from_utf8_lossy(data)).read_event()
         && let Some(encoding) = declaration.encoder()
     {
         (encoding, 0)
@@ -168,22 +164,44 @@ fn decode(data: &[u8]) -> Result<Cow<'_, str>, Error> {
     text.map_err(|error| Error::new("XML", error.to_string()))
 }
 
+/// What the parser says about an error.
+fn reason(error: &quick_xml::Error) -> String {
+    // Only the source of the error says what is wrong.
+    let source = error.source().map(ToString::to_string);
+    source.unwrap_or_else(|| error.to_string())
+}
+
+/// An error at a position in the text, counted in bytes.
+fn error_at(text: &str, position: u64, reason: impl Into<String>) -> Error {
+    let position = usize::try_from(position).unwrap_or(usize::MAX);
+    let before = text.bytes().take(position);
+    let line = before.filter(|c| *c == b'\n').count() + 1;
+    Error::new(format!("XML, line {line}"), reason)
+}
+
 /// The element of a start tag, with its attributes.
-fn start(tag: &BytesStart<'_>, namespaces: &NamespaceResolver) -> Element {
+fn start(
+    tag: &BytesStart<'_>,
+    namespaces: &NamespaceResolver,
+) -> Result<Element, quick_xml::Error> {
     let (namespace, local) = namespaces.resolve_element(tag.name());
+    let namespace = declared(namespace)?;
     let mut element = Element::new(match namespace {
-        ResolveResult::Bound(Namespace(IDS)) => local.as_ref().to_owned(),
-        // Without a namespace, it is not the element of IDS.
-        ResolveResult::Unbound => format!("{{}}{}", local.as_ref()),
-        _ => name(tag.name(), &namespace),
+        ResolveResult::Bound(Namespace(IDS)) => local.as_ref().to_owned().into(),
+        // Nobody reads these. A name without its namespace could be one of IDS.
+        ResolveResult::Unbound => FOREIGN.into(),
+        _ if is_foreign(&namespace) => FOREIGN.into(),
+        _ => Cow::from(name(tag.name(), &namespace)),
     });
-    for attribute in tag.html_attributes().with_checks(false).flatten() {
-        if attribute.key.as_namespace_binding().is_some() {
+    for attribute in tag.attributes() {
+        let attribute = attribute?;
+        let (namespace, _) = namespaces.resolve_attribute(attribute.key);
+        let namespace = declared(namespace)?;
+        if attribute.key.as_namespace_binding().is_some() || is_foreign(&namespace) {
             continue;
         }
-        let (namespace, _) = namespaces.resolve_attribute(attribute.key);
         let mut child = Element::new(format!("@{}", name(attribute.key, &namespace)));
-        push_attribute(&mut child.text, &attribute.value);
+        child.text = attribute.normalized_value(XmlVersion::Implicit1_0)?.into();
         // The only attribute whose text is a name, so that its prefix has to be resolved too.
         if element.name == "xs:restriction" && child.name == "@base" {
             let base = child.text.trim_ascii();
@@ -192,7 +210,21 @@ fn start(tag: &BytesStart<'_>, namespaces: &NamespaceResolver) -> Element {
         }
         element.children.push(child);
     }
-    element
+    Ok(element)
+}
+
+/// An error if the file does not declare the prefix.
+fn declared(namespace: ResolveResult<'_>) -> Result<ResolveResult<'_>, quick_xml::Error> {
+    let known = Option::<Namespace<'_>>::try_from(namespace)?;
+    Ok(known.map_or(ResolveResult::Unbound, ResolveResult::Bound))
+}
+
+/// Whether the namespace is known and none of [`NAMESPACES`].
+fn is_foreign(namespace: &ResolveResult<'_>) -> bool {
+    let ResolveResult::Bound(Namespace(uri)) = namespace else {
+        return false;
+    };
+    NAMESPACES.iter().all(|(_, own)| own != uri)
 }
 
 /// A name with the prefix of this module, or else with its namespace in braces.
@@ -201,12 +233,12 @@ fn name(name: QName<'_>, namespace: &ResolveResult<'_>) -> String {
     let local = local.as_ref();
     match namespace {
         ResolveResult::Unbound => local.to_owned(),
-        // A file that does not declare a prefix probably means the usual one.
+        // Only for the text of `base`, which stays as it is.
         ResolveResult::Unknown(_) => name.as_ref().to_owned(),
         ResolveResult::Bound(Namespace(uri)) => {
             let own = NAMESPACES.iter().find(|(_, own)| own == uri);
             own.map_or_else(
-                // Short, because every element repeats an address that the file has once.
+                // Short, because every restriction repeats an address that the file has once.
                 || format!("{{{uri:.200}}}{local}"),
                 |(own, _)| format!("{own}:{local}"),
             )
@@ -214,36 +246,10 @@ fn name(name: QName<'_>, namespace: &ResolveResult<'_>) -> String {
     }
 }
 
-/// Adds the characters that XML allows.
-fn push(text: &mut String, added: &str) {
-    text.extend(added.chars().filter(|c| is_xml_char(*c)));
-}
-
-/// Adds the value of an attribute. White space in it stands for spaces, except as a
-/// reference.
-fn push_attribute(text: &mut String, value: &str) {
-    let value = value.replace("\r\n", " ").replace(['\r', '\n', '\t'], " ");
-    let mut parts = value.split('&');
-    push(text, parts.next().unwrap_or_default());
-    for part in parts {
-        if let Some((name, rest)) = part.split_once(';') {
-            push_entity(text, &BytesRef::new(name));
-            push(text, rest);
-        } else {
-            text.push('&');
-            push(text, part);
-        }
-    }
-}
-
 /// Adds the text that a reference such as `&amp;` or `&#x41;` stands for.
-fn push_entity(text: &mut String, entity: &BytesRef<'_>) {
-    match (entity.resolve_char_ref(), resolve_predefined_entity(entity)) {
-        (Ok(Some(c)), _) => push(text, c.encode_utf8(&mut [0; 4])),
-        (_, Some(value)) => text.push_str(value),
-        _ if entity.starts_with('#') => {}
-        _ => push(text, &format!("&{};", &**entity)),
-    }
+fn push_entity(text: &mut String, entity: &str) -> Result<(), quick_xml::Error> {
+    text.push_str(&unescape(&format!("&{entity};"))?);
+    Ok(())
 }
 
 /// Writes the root element with its namespaces as Canonical XML 1.0, with line breaks and

@@ -6,7 +6,7 @@ use crate::Error;
 use crate::format::is_xml_char;
 use crate::model::Document;
 use crate::node::{Node, Path};
-use crate::rules::{Cx, Member};
+use crate::rules::Member;
 
 impl Document {
     /// Writes the document as IDS XML.
@@ -14,7 +14,8 @@ impl Document {
     /// A document can be saved while it is still incomplete, and
     /// [`from_xml`](Self::from_xml) reads all of it again. [`notices`](Self::notices) says
     /// what is missing or wrong. A text that means a known value in the file is read as this
-    /// value, e.g. the usage `1 unbounded` as `required`.
+    /// value, e.g. the usage `1 unbounded` as `required`, and so is a base with spaces around
+    /// it.
     ///
     /// The output is Canonical XML 1.0: UTF-8 without an XML declaration, empty elements as
     /// start and end tag, and sorted attributes in double quotes. The facets of an
@@ -23,21 +24,21 @@ impl Document {
     ///
     /// # Errors
     ///
-    /// If XML cannot represent the content. This is the case for control characters, for an
-    /// IFC version that is empty or contains a space, and for a usage outside of IDS that is
-    /// not two words.
+    /// If XML cannot represent the content. This is the case for characters that XML does
+    /// not allow, such as most control characters, for an IFC version that is empty or
+    /// contains a space, and for a usage outside of IDS that is not two words.
     pub fn to_xml(&self) -> Result<String, Error> {
         check(self, &Path::Document)?;
         let mut root = Element::new("ids");
         let location = format!("{ids} {ids}/{}/ids.xsd", tree::VERSION, ids = tree::IDS);
         root.children
             .push(Element::with_text("@xsi:schemaLocation", location));
-        self.write(&mut root, &Cx::default());
+        self.write(&mut root);
         Ok(tree::write(&root))
     }
 }
 
-/// Finds a text that would not be the same after reading it again.
+/// Finds a text that XML cannot represent.
 fn check(node: &dyn Node, path: &Path<'_>) -> Result<(), Error> {
     for (member, slot) in node.parts() {
         let path = path.of_member(member);
@@ -74,7 +75,7 @@ fn check_text(member: &Member, value: &dyn Node, text: &str) -> Result<(), Strin
 
 /// A type that can be written into an element. A choice adds a child element.
 pub(crate) trait Write {
-    fn write(&self, element: &mut Element, cx: &Cx<'_>);
+    fn write(&self, element: &mut Element);
 }
 
 /// The values of a field to write.
@@ -105,36 +106,29 @@ pub(crate) fn write_struct(
     bindings: &[Binding],
     fields: &[&dyn WriteField],
     element: &mut Element,
-    cx: &Cx<'_>,
 ) {
     for (binding, field) in bindings.iter().zip(fields) {
-        write_member(binding, &field.values(), element, cx);
+        write_member(binding, &field.values(), element);
     }
 }
 
 /// Writes the values of a field, or that of a variant, into `element`.
-pub(crate) fn write_member(
-    binding: &Binding,
-    values: &[&dyn Write],
-    element: &mut Element,
-    cx: &Cx<'_>,
-) {
+pub(crate) fn write_member(binding: &Binding, values: &[&dyn Write], element: &mut Element) {
     if values.is_empty() {
         return;
     }
-    let cx = &binding.member.cx(cx);
     let (above, last) = binding.split_path();
     if binding.member.words > 0 {
-        write_words(last, values, element.descend(above), cx);
+        write_words(last, values, element.descend(above));
         return;
     }
     for value in values {
         if last == "*" {
-            value.write(element.descend(above), cx);
+            value.write(element.descend(above));
             continue;
         }
         let mut child = Element::new(last);
-        value.write(&mut child, cx);
+        value.write(&mut child);
         if let (true, [above @ .., own]) = (binding.is_repeated(), above) {
             let mut holder = Element::new(*own);
             holder.children.push(child);
@@ -144,17 +138,17 @@ pub(crate) fn write_member(
         }
     }
     if binding.is_sorted {
-        let variants = (binding.variants)();
+        let variants = binding.variants;
         let children = &mut element.descend(above).children;
         children.sort_by_key(|child| variant(variants, child));
     }
 }
 
 /// Writes values into attributes: several into one, or one whose words belong to several.
-fn write_words(names: &'static str, values: &[&dyn Write], holder: &mut Element, cx: &Cx<'_>) {
+fn write_words(names: &'static str, values: &[&dyn Write], holder: &mut Element) {
     let texts = values.iter().map(|value| {
         let mut element = Element::default();
-        value.write(&mut element, cx);
+        value.write(&mut element);
         element.text
     });
     let text = texts.collect::<Vec<_>>().join(" ");
@@ -167,13 +161,13 @@ fn write_words(names: &'static str, values: &[&dyn Write], holder: &mut Element,
 }
 
 impl Write for String {
-    fn write(&self, element: &mut Element, _: &Cx<'_>) {
+    fn write(&self, element: &mut Element) {
         self.clone_into(&mut element.text);
     }
 }
 
 impl<T: Write> Write for Box<T> {
-    fn write(&self, element: &mut Element, cx: &Cx<'_>) {
-        (**self).write(element, cx);
+    fn write(&self, element: &mut Element) {
+        (**self).write(element);
     }
 }

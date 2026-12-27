@@ -26,7 +26,7 @@ therefore does not notice a misspelt class such as `IFCWAL`. Use these programs 
 ## Installation
 
 There is no release yet, so both packages are built from source. This requires
-[Rust](https://rustup.rs) 1.88 or later. The Python package needs Python 3.11 or later:
+Git and [Rust](https://rustup.rs) 1.88 or later. The Python package needs Python 3.11 or later:
 
 ```bash
 pip install "git+https://github.com/scholz-solutions/BimRailsIDS#subdirectory=bindings/python"

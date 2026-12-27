@@ -134,7 +134,7 @@ PARTS += [
     "[^a]",
     "[z-a]",
 ]
-PARTS += ["[a-z-[aeiou]]", "[-a]", "[a-]", "(a|b)", "(?:a)", "(?=a)", "+?"]
+PARTS += ["[a-z-[aeiou]]", "[-a]", "[a-]", r"[\d-a]", "(a|b)", "(?:a)", "(?=a)", "+?"]
 PATTERNS = st.lists(st.sampled_from(PARTS), max_size=5).map("".join)
 # In what a document can be wrong. Only one kind of error in each document makes sure that
 # no error hides another one.
@@ -175,7 +175,13 @@ class _Drafts:
     def document(self) -> Document:
         info = Info(
             title=self.one([self.draw(TEXT)], None),
-            author=self.one([None, "a@b.de", "A b <c@d@e. f>"], "a", "@b.de", "a@.de"),
+            author=self.one(
+                [None, "a@b.de", "A b <c@d@e. f>", "\na@b.de"],
+                "a",
+                "@b.de",
+                "a@.de",
+                "a@b.d\ne",
+            ),
             date=self.draw(st.sampled_from([None, self.literal("date")])),
             milestone=self.text(),
         )
@@ -291,7 +297,7 @@ class _Drafts:
         }
         for kind in LENGTHS:
             if kind in limits:
-                fields[FIELDS[kind]] = self.one(["0", "7", "12"], "-1", "", "a")
+                fields[FIELDS[kind]] = self.one(["0", "7", "12", " 7 "], "-1", "", "a")
         for least, most in ORDERS:
             low, high = fields.get(FIELDS[least]), fields.get(FIELDS[most])
             if low is None or high is None:

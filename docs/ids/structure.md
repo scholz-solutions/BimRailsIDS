@@ -32,10 +32,10 @@ Each specification stands alone: it does not depend on the others, and their ord
 | --- | --- | --- | --- |
 | [`Entity`](https://github.com/buildingSMART/IDS/blob/development/Documentation/UserManual/entity-facet.md) | the IFC class | `name`, `predefined_type` | Subclasses do not count. The predefined type can also be a text of the user's own. |
 | [`Attribute`](https://github.com/buildingSMART/IDS/blob/development/Documentation/UserManual/attribute-facet.md) | an attribute of the class, e.g. `Name` | `name`, `value` | Without a value, the attribute must have any value that is not empty. |
-| [`Property`](https://github.com/buildingSMART/IDS/blob/development/Documentation/UserManual/property-facet.md) | a property or quantity | `property_set`, `name`, `data_type`, `value` | Measures are in SI units. The prefix `Pset_` is reserved for the sets of the standard. |
-| [`Classification`](https://github.com/buildingSMART/IDS/blob/development/Documentation/UserManual/classification-facet.md) | a reference to a classification | `system`, `value` | Codes below the value count too: `EF_25_10_25` fits `EF_25_10` ([test cases](https://github.com/buildingSMART/IDS/tree/development/Tests/classification)). |
+| [`Property`](https://github.com/buildingSMART/IDS/blob/development/Documentation/UserManual/property-facet.md) | a property or quantity | `property_set`, `name`, `data_type`, `value` | Measures are in SI units. The prefixes `Pset_` and `Qto_` are reserved for the sets of the standard. |
+| [`Classification`](https://github.com/buildingSMART/IDS/blob/development/Documentation/UserManual/classification-facet.md) | a reference to a classification | `system`, `value` | If the model contains the hierarchy of the codes, those below the value count too: `EF_25_10_25` fits `EF_25_10`. Otherwise the code has to be the same ([test cases](https://github.com/buildingSMART/IDS/tree/development/Tests/classification)). |
 | [`Material`](https://github.com/buildingSMART/IDS/blob/development/Documentation/UserManual/material-facet.md) | a material | `value` | The value is its name or its category. |
-| [`PartOf`](https://github.com/buildingSMART/IDS/blob/development/Documentation/UserManual/partof-facet.md) | a larger object | `entity`, `relation` | Indirect relations count too, e.g. wall, storey, building. |
+| [`PartOf`](https://github.com/buildingSMART/IDS/blob/development/Documentation/UserManual/partof-facet.md) | a larger object | `entity`, `relation` | Indirect relations count too, e.g. wall, storey, building. With a `relation`, only those of this kind count: a storey is part of the building by another kind than the wall of the storey. |
 
 A requirement can also have a `cardinality` ([table](../guide.md#cardinality-of-a-requirement)),
 `instructions` and, for a property, a classification and a material, a `uri`. An `Entity` has only
@@ -58,8 +58,9 @@ Its `base` decides which limits it can have
 | `xs:date`, `xs:dateTime`, `xs:time`, `xs:duration` | yes | yes | yes | no |
 | `xs:boolean` | no | yes | no | no |
 
-`xs:decimal`, `xs:float` and `xs:anyURI` are not in this table, but the IDS-Audit-tool accepts them. So does the
-library.
+`xs:decimal`, `xs:float` and `xs:anyURI` are not in this table, but the library accepts them. The
+IDS-Audit-tool accepts the first two only where no data type is known, e.g. for a material, so use `xs:double`
+for numbers. For `IFCURIREFERENCE`, it demands `xs:anyURI`, although the table has `xs:string`.
 
 Values are compared [with regard to upper and lower case](https://github.com/buildingSMART/IDS/tree/development/Tests),
 and equal numbers may differ by a
@@ -89,9 +90,11 @@ A file can be valid by the schema and still be wrong. The sources of these rules
 | A property with a value has a data type. | M, A 203 |
 | An optional property has a data type. | M, A 202 |
 | A prohibited property has neither a value nor a data type. | M, A 202 |
-| An optional attribute, classification or material has a value. | M, A 202 |
+| An optional attribute, classification or material has a value. An empty one is not reported. | M, A 202 |
 | A restriction has a `base`. For names, it is `xs:string`. | A 303 |
+| A restriction has at least one limit. | A 304 |
 | The limits of a restriction fit its `base`, as in the [table above](#values). | G |
+| `length` excludes the other two lengths, and an inclusive limit the exclusive one on the same side. | [XML Schema](https://www.w3.org/TR/xmlschema-2/#minExclusive-coss) |
 | The values of a restriction are written as its `base` demands, e.g. `true` and not `TRUE`. | G |
 | Patterns are regular expressions of XML Schema. | M |
 | The lower limit of a restriction is not above the upper one, e.g. no minimum of 5 with a maximum of 1. | [XML Schema](https://www.w3.org/TR/xmlschema-2/#rf-minInclusive) |
@@ -102,7 +105,7 @@ A file can be valid by the schema and still be wrong. The sources of these rules
 | Rule | Source |
 | --- | --- |
 | Classes, predefined types, attributes and data types exist in every version of IFC that the specification names. | M, T, A 103 |
-| Property sets with the prefix `Pset_` and their properties are those of the standard. | M, A 401 |
+| Property sets with the prefix `Pset_` or `Qto_` and their properties are those of the standard. | M, A 401 (only `Pset_`) |
 | `base` and the values fit the data type of the property or attribute. | G, T, A 303, A 305 |
 | The larger object fits the relation. | A 201 |
 | The applicability and the requirements can apply to the same class. | T, A 201 |

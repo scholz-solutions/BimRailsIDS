@@ -47,7 +47,8 @@ pub struct Restriction {
         required = "!+patterns !+min_inclusive !+min_exclusive !+max_inclusive !+max_exclusive !+length !+min_length !+max_length !+base=xs:boolean"
     )]
     pub enumerations: Vec<Enumeration>,
-    /// Regular expressions of XML Schema. They always apply to the whole value.
+    /// Regular expressions of XML Schema. They always apply to the whole value, and `^` and `$`
+    /// are ordinary characters in them.
     #[ids(
         path = "xs:pattern/@value",
         format = "pattern",
@@ -123,9 +124,11 @@ impl From<&str> for Enumeration {
 
 /// The kind of the values of a restriction, a data type of XML Schema.
 ///
-/// `DataTypes.md` of the IDS documentation says which one belongs to which IFC data type. It
-/// does not have the types `xs:decimal`, `xs:float` and `xs:anyURI`, but the IDS-Audit-tool
-/// of buildingSMART accepts them.
+/// `DataTypes.md` of the IDS documentation says which one belongs to which IFC data type,
+/// e.g. `xs:double` to all numbers with decimals. It does not have the types `xs:decimal`,
+/// `xs:float` and `xs:anyURI`. The IDS-Audit-tool of buildingSMART accepts the first two only
+/// where no data type is known, e.g. for a material, and demands `xs:anyURI` for
+/// `IFCURIREFERENCE`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Ids)]
 pub enum BaseType {
     /// A text.

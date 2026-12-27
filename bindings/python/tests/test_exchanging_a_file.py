@@ -4,7 +4,7 @@ import copy
 import re
 
 import pytest
-from bimrails_ids import Document, Error
+from bimrails_ids import Document, Error, Material, Restriction, Specification
 from hypothesis import assume, given, note
 from hypothesis import strategies as st
 from ids_documents import documents
@@ -21,6 +21,16 @@ from ids_xml import (
 from lxml import etree
 
 XML = "http://www.w3.org/XML/1998/namespace"
+
+# What no XML parser accepts inside of an element.
+WRONG_XML = [
+    "&unknown;",
+    "&#0;",
+    '<a b="1" b="2"/>',
+    '<a b="1 & 2"/>',
+    "<a b=1/>",
+    "</a>",
+]
 
 
 def _written(document: Document, schema: Schema) -> bytes:
@@ -61,7 +71,8 @@ def test_nothing_in_a_file_is_lost(schema: Schema, data: st.DataObject):
     assert content(parse(_written(document, schema))) == content(source)
 
 
-# Elements that a specification can have several of, so that another one is not unknown.
+# Elements that can occur several times, or whose children can, so that another one is not
+# unknown.
 LISTS = {f"{{{IDS}}}{it}" for it in ["specifications", "applicability", "requirements"]}
 LISTS |= {f"{{{XS}}}enumeration", f"{{{XS}}}pattern"}
 # XML Schema allows these in a restriction, but `DataTypes.md` of IDS does not have them.
@@ -131,12 +142,12 @@ def test_small_errors_in_the_xml_are_accepted(schema: Schema, data: st.DataObjec
         if node.tag not in LISTS and node.tag != RESTRICTION:
             node[:] = data.draw(st.permutations([*node]))
     damaged = etree.tostring(source, method="c14n").decode()
-    # Without a `;` before the next tag or quote, a `&` cannot start a reference.
-    damaged = re.sub(r"&amp;(?=[^&;<>\"]*[<\"])", "&", damaged)
+    # Without a `;` before the next tag, a `&` cannot start a reference. In an attribute, it is
+    # an error.
+    damaged = re.sub(r"&amp;(?=[^&;<>\"]*<)", "&", damaged)
     ends = [match.start() for match in re.finditer("</", damaged)]
-    errors = st.sampled_from(["\x0b", "&#x1F;", "<!-- a -- b -->"])
     for end in sorted(data.draw(st.sets(st.sampled_from(ends))), reverse=True):
-        damaged = damaged[:end] + data.draw(errors) + damaged[end:]
+        damaged = damaged[:end] + "<!-- a -- b -->" + damaged[end:]
     damaged += data.draw(st.sampled_from(["", "\0", "text"]))
     note(damaged)
     assert Document.from_xml(damaged.encode()) == Document.from_xml(xml.encode())
@@ -147,7 +158,7 @@ def test_a_damaged_file_does_no_harm(schema: Schema, data: st.DataObject):
     source = data.draw(documents(schema))
     other = data.draw(st.sampled_from(["0.9.6", "0.9.7", "1.1", "2.0", "1.0.0"]))
     source.set(SCHEMA_LOCATION, location(other))
-    with pytest.raises(Error, match=f"^version: `{re.escape(other)}`"):
+    with pytest.raises(Error, match=f"^XML: IDS `{re.escape(other)}`"):
         Document.from_xml(etree.tostring(source))
 
     source.set(SCHEMA_LOCATION, location("1.0"))
@@ -158,6 +169,26 @@ def test_a_damaged_file_does_no_harm(schema: Schema, data: st.DataObject):
         Document.from_xml(xml[:start])
     with pytest.raises(Error, match=": "):
         Document.from_xml(data.draw(st.binary(max_size=40)))
+
+    # Python cannot catch a stack overflow.
+    part = data.draw(st.sampled_from(["(", "[a-", "(a|", "[^b-"]))
+    pattern = part * data.draw(st.sampled_from([1, 100, 100_000]))
+    deep = Material(value=Restriction(base="xs:string", patterns=[pattern]))
+    specification = Specification(requirements=[deep])
+    assert Document(specifications=[specification]).notices()
+
+    # A quote in a text in quotes: nobody knows where the text ends.
+    text = etree.tostring(source, encoding="unicode")
+    quoted = [it.start(1) for it in re.finditer(r'<[^>]*?="([^"]*)"', text)]
+    at = data.draw(st.sampled_from(quoted))
+    with pytest.raises(Error, match=": "):
+        Document.from_xml(f'{text[:at]}"{text[at:]}'.encode())
+
+    # The errors of the XML parser are passed on.
+    end = data.draw(st.sampled_from([it.start() for it in re.finditer("</", text)]))
+    wrong = data.draw(st.sampled_from(WRONG_XML))
+    with pytest.raises(Error, match="^XML, line "):
+        Document.from_xml(f"{text[:end]}{wrong}{text[end:]}".encode())
 
     end = start + data.draw(st.integers(0, 20))
     new = data.draw(st.sampled_from([b"", b"<", b">", b"&", b'"', b"\xff", b"9" * 40]))

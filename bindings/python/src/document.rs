@@ -13,20 +13,19 @@ use crate::model::PyDocument;
 impl PyDocument {
     /// Reads an IDS document.
     ///
-    /// Nothing is required. Elements can be in any order, and unknown ones, such as those of a
-    /// vendor, are ignored. They are missing when the document is written again. If an element
-    /// that may occur once is repeated, the first one counts. Values that IDS does not allow are
-    /// kept.
+    /// Nothing is required. Elements can be in any order. Unknown elements, such as those of a
+    /// vendor, and comments are ignored, and missing when the document is written again. If an
+    /// element that may occur once is repeated, the first one counts. Values that IDS does not
+    /// allow are kept.
     ///
-    /// Errors in the XML are accepted if the content is still clear, e.g. control characters,
-    /// which are dropped, or a `&` that is not escaped. Entities that a DOCTYPE defines are
-    /// not resolved: `&name;` stays as it is.
+    /// Errors in the XML are not repaired. Only a lone `&` in a text is accepted. Entities that a
+    /// DOCTYPE defines are not supported.
     ///
     /// Args:
     ///     data: The bytes of the file, which say themselves which encoding they have.
     ///
     /// Raises:
-    ///     Error: The file is truncated, is not XML, is not IDS or is nested too deeply, its
+    ///     Error: The file is truncated, is not correct XML, is not IDS or is nested too deeply, its
     ///         encoding is unknown or wrong, or its `xsi:schemaLocation` names another version
     ///         than 1.0.
     #[staticmethod]
@@ -40,14 +39,14 @@ impl PyDocument {
     ///
     /// A document can be saved while it is still incomplete, and `from_xml` reads all of it
     /// again. `notices` says what is missing or wrong. A text that means a known value in the
-    /// file is read as this value, e.g. the usage `1 unbounded` as `required`. The facets of an applicability are
-    /// written in the order that XML requires: entity, part of, classification, attribute,
-    /// property, material.
+    /// file is read as this value, e.g. the usage `1 unbounded` as `required`, and so is a base
+    /// with spaces around it. The facets of an applicability are written in the order that XML
+    /// requires: entity, part of, classification, attribute, property, material.
     ///
     /// Raises:
-    ///     Error: XML cannot represent the content. This is the case for control characters,
-    ///         for an IFC version that is empty or contains a space, and for a usage outside of
-    ///         IDS that is not two words.
+    ///     Error: XML cannot represent the content. This is the case for characters that
+    ///         XML does not allow, such as most control characters, for an IFC version that is
+    ///         empty or contains a space, and for a usage outside of IDS that is not two words.
     fn to_xml<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
         let text = py.detach(|| self.0.to_xml()).map_err(error)?;
         Ok(PyBytes::new(py, text.as_bytes()))
@@ -102,7 +101,8 @@ impl PyNotice {
     /// What it is about.
     ///
     /// - `missing`: IDS requires the field
-    /// - `malformed`: the value is not written as it has to be, e.g. a number with a comma
+    /// - `malformed`: the value is not written as it has to be, e.g. a date as
+    ///   `31.12.2026`
     /// - `not allowed`: IDS does not allow the value here
     /// - `repeated`: another part has the same identifier. The file is valid, but programs may
     ///   confuse them.

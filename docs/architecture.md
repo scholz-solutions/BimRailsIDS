@@ -30,7 +30,9 @@ The derive macro `Ids` turns the annotations into two tables with one entry per 
 | `xml::binding::Binding` | where the field is in the XML; it refers to the `Member` | `xml` |
 
 They are two tables because they change for different reasons: one with the rules of IDS, the other
-with its XML. The code that reads, writes and checks contains no list of the fields.
+with its XML. One entry of the first table follows from the XML all the same: how many words a text has,
+which `to_xml` checks before it writes. The code that reads, writes and checks contains no list of the
+fields, except for the limits of a restriction in `notices`.
 
 A type and its annotations have three forms:
 
@@ -40,56 +42,21 @@ A type and its annotations have three forms:
 | enum whose variants have a `path`, e.g. `Facet` | a choice between elements |
 | enum whose variants have a `value`, e.g. `Relation` | a text from a list, with the variant `Other` for all others |
 
-## Annotations
+The derive crate explains the annotations at the place that reads them:
 
-Of a field:
-
-| Annotation | Meaning |
-| --- | --- |
-| `path = "name/*"` | Where the value is: names of elements, separated by `/`. The last name can be an attribute (`@name`), several attributes whose texts are joined by a space (`@minOccurs @maxOccurs`), or `*` for children that are named by the variants. |
-| `role = "class"` | How the value is used here. Conditions inside the value can test it. |
-| `list` | The attribute holds several values, separated by spaces. |
-| `sorted` | The values are written in the order of their variants. |
-| `required`, `required = "condition"` | The field needs a value, always or under a condition. |
-| `forbidden = "condition"` | The field must not have a value under this condition. |
-| `values = "required prohibited"` | The allowed texts, if they are not all of the value list. |
-| `format = "date"` | How the text has to look: a variant of `format::Format`. |
-| `unique` | No two values in a document should be the same. |
-
-Of a variant:
-
-| Annotation | Meaning |
-| --- | --- |
-| `path = "entity"` | The element of the variant. |
-| `most = "@applicability: 1"` | How many values of this variant a field may have. |
-| `format = "date"` | As for a field. |
-| `value = "required"` | The text of the variant in the API and, without `text`, in the file. |
-| `text = "1 unbounded"` | The text in the file, if it is another one. |
-| `other` | The variant takes all other texts. |
-
-### Conditions
-
-A condition is a list of clauses separated by `|` and holds if one of them does. A clause is a list of
-tokens separated by spaces, which must all hold:
-
-| Token | Holds |
-| --- | --- |
-| `@applicability`, `!@applicability` | in this role, or in any other |
-| `+value`, `!+value` | if this field of the same struct has a value, or has none |
-| `+cardinality=optional`, `!+base=xs:string` | if this field has this text, or does not have it |
-
-The names are those of the model, not of the XML. `values`, `format` and `most` can depend on
-conditions too: they are a list of `condition: value`, separated by `|`, and the first part that holds
-applies. `@class: class | @name: filled` means the form `class` in the role `class` and `filled` in the role
-`name`.
-
-An unknown field or token is a compile error. A role is not checked, so a misspelt role never holds.
+- those of a [field and of a variant](../crates/bimrails-ids-derive/src/annotations.rs)
+- the [conditions](../crates/bimrails-ids-derive/src/condition.rs), such as `+cardinality=optional` above
 
 ## How to change something
 
-**Add a field:** add it to its struct with a comment and its annotations. Reading, writing, `edit`,
+**Add a field:** add it to its struct with a comment and its annotations, at the place that the schema
+demands: the order of the fields is the order in the file. Reading, writing, `edit`,
 `notices` and the Python class follow from them. Run `just stubs`, and update the
 [diagram](model/README.md) if the field contains another entity.
+
+**Add a facet:** add a struct and its variant of `Facet`, at the place that the schema demands. Then add
+it to the [diagram](model/README.md), to the [facets](ids/structure.md#facets) and to the example. In the
+tests, `ROWS` in `ids_rules.py` and `FACETS` in `ids_drafts.py` list the facets.
 
 **Add a rule:**
 
@@ -100,7 +67,8 @@ An unknown field or token is a compile error. A role is not checked, so a misspe
   restriction, whose form depends on `base` and which must not contradict each other.
 - If it needs to know IFC, it does not belong here ([why](#no-knowledge-of-ifc)).
 
-Add the rule to the [list](ids/structure.md#rules-outside-of-the-schema) with its source.
+Add the rule to the [list](ids/structure.md#rules-outside-of-the-schema) with its source, and to
+[`ids_rules.py`](../bindings/python/tests/ids_rules.py), with which the tests check `notices`.
 
 ## Modules of the library
 
@@ -116,8 +84,9 @@ Each module has one reason to change:
 | `notices` | finds what is missing or wrong in a document | what people should be told |
 | `xml` | reads and writes XML, based on the tables of the derive macro | XML and what programs make of it |
 
-Only `xml` knows about XML. Except for the root element `ids` and the address of the schema, it
-contains no names of IDS elements: they come from the annotations of the model.
+Only `xml` knows about XML. The names of the elements come from the annotations of the model. The code
+itself knows only the root element `ids`, the address of the schema, the attribute `base` of a restriction,
+whose prefix it has to resolve, and the default of `minOccurs` and `maxOccurs`.
 
 `xml` and `notices` build on `model`, and `model` on `rules`, `format`, `node` and `error`,
 never the other way round. `xml` and `notices` do not know each other. The hooks whose names start
@@ -150,8 +119,12 @@ official schema, to prove that the written files are valid.
 
 ### Tolerant reading, strict writing
 
-Files come from many programs. The reader therefore accepts elements in any order and small errors in the
-XML, and it keeps values that IDS does not allow. An editor can only help to repair a file that it can open.
+Files come from many programs. The reader therefore accepts elements in any order, ignores unknown ones
+and keeps values that IDS does not allow. An editor can only help to repair a file that it can open.
+
+This is about IDS, not about XML. `quick-xml` parses the XML, and `from_xml` passes its errors on with the
+line. The library does not repair XML and has no code for it. It only uses what `quick-xml` offers: a lone
+`&` in a text and the names of HTML such as `&nbsp;` are accepted.
 
 The writer uses the names, the places and the order of the schema and produces Canonical XML 1.0 with
 indentation, so the same document always gives the same bytes. It fails if XML cannot represent the content.
@@ -222,8 +195,8 @@ notice breaks nobody.
 
 The library does not depend on Python. In `bindings/python`:
 
-- `build.rs` reads the source code of the library. It generates a Python class for each type of the model
-  and the module that contains them.
+- `build.rs` reads the source code of the library. It generates a Python class for each type of the model,
+  except for the value lists, which are `str`, and the module that contains them.
 - `src/bridge.rs` converts values between Rust and Python.
 - `src/document.rs` wraps the methods of a document, `src/functions.rs` the free functions.
 - `_core.pyi` is generated from the compiled module by `just stubs`. CI fails if it is out of date.

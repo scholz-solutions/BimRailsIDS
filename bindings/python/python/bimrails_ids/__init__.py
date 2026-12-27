@@ -28,7 +28,10 @@ T = TypeVar("T")
 
 
 class Error(ValueError):
-    """A document cannot be read or written. The text names the place."""
+    """A document cannot be read or written.
+
+    The text names the field, or the line if the XML is damaged.
+    """
 
 
 def edit(within: P, kind: type[T], change: Callable[[T], T]) -> P:

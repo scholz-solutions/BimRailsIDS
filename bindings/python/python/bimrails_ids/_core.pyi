@@ -35,7 +35,7 @@ class Attribute:
 
         - `required`: It must have it, with the right value.
         - `optional`: It may lack it. If it has it, the value and the data type must be right.
-        - `prohibited`: It must not have it. If the facet has a value, only this value is not allowed.
+        - `prohibited`: It must not have it. If the facet has a value, only this value is not allowed. A property cannot have a value then.
         """
     @property
     def instructions(self, /) -> str | None:
@@ -50,7 +50,7 @@ class Attribute:
     @property
     def value(self, /) -> Value | None:
         """
-        The value. Without it, any value counts that is not empty.
+        The value in SI units, e.g. metres. Without it, any value counts that is not empty.
         """
 
 @final
@@ -79,7 +79,7 @@ class Classification:
 
         - `required`: It must have it, with the right value.
         - `optional`: It may lack it. If it has it, the value and the data type must be right.
-        - `prohibited`: It must not have it. If the facet has a value, only this value is not allowed.
+        - `prohibited`: It must not have it. If the facet has a value, only this value is not allowed. A property cannot have a value then.
         """
     @property
     def instructions(self, /) -> str | None:
@@ -100,8 +100,8 @@ class Classification:
     @property
     def value(self, /) -> Value | None:
         """
-        The code. Codes below it count too, e.g. `EF_25_10` for `EF_25`. Without a value, any
-        code counts.
+        The code. Codes below it, e.g. `EF_25_10` for `EF_25`, count too if the model contains
+        the hierarchy of the codes. Without a value, any code counts.
         """
 
 @final
@@ -126,20 +126,19 @@ class Document:
         """
         Reads an IDS document.
 
-        Nothing is required. Elements can be in any order, and unknown ones, such as those of a
-        vendor, are ignored. They are missing when the document is written again. If an element
-        that may occur once is repeated, the first one counts. Values that IDS does not allow are
-        kept.
+        Nothing is required. Elements can be in any order. Unknown elements, such as those of a
+        vendor, and comments are ignored, and missing when the document is written again. If an
+        element that may occur once is repeated, the first one counts. Values that IDS does not
+        allow are kept.
 
-        Errors in the XML are accepted if the content is still clear, e.g. control characters,
-        which are dropped, or a `&` that is not escaped. Entities that a DOCTYPE defines are
-        not resolved: `&name;` stays as it is.
+        Errors in the XML are not repaired. Only a lone `&` in a text is accepted. Entities that a
+        DOCTYPE defines are not supported.
 
         Args:
             data: The bytes of the file, which say themselves which encoding they have.
 
         Raises:
-            Error: The file is truncated, is not XML, is not IDS or is nested too deeply, its
+            Error: The file is truncated, is not correct XML, is not IDS or is nested too deeply, its
                 encoding is unknown or wrong, or its `xsi:schemaLocation` names another version
                 than 1.0.
         """
@@ -173,14 +172,14 @@ class Document:
 
         A document can be saved while it is still incomplete, and `from_xml` reads all of it
         again. `notices` says what is missing or wrong. A text that means a known value in the
-        file is read as this value, e.g. the usage `1 unbounded` as `required`. The facets of an applicability are
-        written in the order that XML requires: entity, part of, classification, attribute,
-        property, material.
+        file is read as this value, e.g. the usage `1 unbounded` as `required`, and so is a base
+        with spaces around it. The facets of an applicability are written in the order that XML
+        requires: entity, part of, classification, attribute, property, material.
 
         Raises:
-            Error: XML cannot represent the content. This is the case for control characters,
-                for an IFC version that is empty or contains a space, and for a usage outside of
-                IDS that is not two words.
+            Error: XML cannot represent the content. This is the case for characters that
+                XML does not allow, such as most control characters, for an IFC version that is
+                empty or contains a space, and for a usage outside of IDS that is not two words.
         """
 
 @final
@@ -405,7 +404,7 @@ class Material:
 
         - `required`: It must have it, with the right value.
         - `optional`: It may lack it. If it has it, the value and the data type must be right.
-        - `prohibited`: It must not have it. If the facet has a value, only this value is not allowed.
+        - `prohibited`: It must not have it. If the facet has a value, only this value is not allowed. A property cannot have a value then.
         """
     @property
     def instructions(self, /) -> str | None:
@@ -446,7 +445,8 @@ class Notice:
         What it is about.
 
         - `missing`: IDS requires the field
-        - `malformed`: the value is not written as it has to be, e.g. a number with a comma
+        - `malformed`: the value is not written as it has to be, e.g. a date as
+          `31.12.2026`
         - `not allowed`: IDS does not allow the value here
         - `repeated`: another part has the same identifier. The file is valid, but programs may
           confuse them.
@@ -466,7 +466,8 @@ class Notice:
 @final
 class PartOf:
     """
-    A relation to an object that the selected one is part of, directly or through others.
+    A relation to an object that the selected one is part of, directly or through others. With
+    a `relation`, all steps on the way have to be of this kind.
     """
     def __copy__(self, /) -> PartOf: ...
     def __deepcopy__(self, /, _memo: Any) -> PartOf: ...
@@ -488,7 +489,7 @@ class PartOf:
         Allowed texts:
 
         - `required`: It must have it, with the right value.
-        - `prohibited`: It must not have it. If the facet has a value, only this value is not allowed.
+        - `prohibited`: It must not have it. If the facet has a value, only this value is not allowed. A property cannot have a value then.
         """
     @property
     def entity(self, /) -> Entity:
@@ -507,7 +508,7 @@ class PartOf:
 
         Allowed texts:
 
-        - `IFCRELAGGREGATES`: The object is made of its parts, e.g. a stair and its flights.
+        - `IFCRELAGGREGATES`: The object is a part of another one, e.g. a flight of a stair.
         - `IFCRELASSIGNSTOGROUP`: The object is in a group, e.g. a system.
         - `IFCRELCONTAINEDINSPATIALSTRUCTURE`: The object is in a spatial structure, e.g. a storey.
         - `IFCRELNESTS`: The object is attached to another one, e.g. a tap to a basin.
@@ -540,7 +541,7 @@ class Property:
 
         - `required`: It must have it, with the right value.
         - `optional`: It may lack it. If it has it, the value and the data type must be right.
-        - `prohibited`: It must not have it. If the facet has a value, only this value is not allowed.
+        - `prohibited`: It must not have it. If the facet has a value, only this value is not allowed. A property cannot have a value then.
         """
     @property
     def data_type(self, /) -> str | None:
@@ -659,7 +660,8 @@ class Restriction:
     @property
     def patterns(self, /) -> tuple[str, ...]:
         """
-        Regular expressions of XML Schema. They always apply to the whole value.
+        Regular expressions of XML Schema. They always apply to the whole value, and `^` and `$`
+        are ordinary characters in them.
         """
 
 @final
@@ -731,7 +733,7 @@ class Specification:
     @property
     def usage(self, /) -> str:
         """
-        Whether the model must, may or must not contain such objects.
+        Whether the model must, may or must not contain such objects; `required` if not given.
 
         Allowed texts:
 

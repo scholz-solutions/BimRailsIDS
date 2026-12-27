@@ -23,7 +23,7 @@ pub struct Specification {
     /// What to do so that the model meets the specification.
     #[ids(path = "@instructions")]
     pub instructions: Option<String>,
-    /// Whether the model must, may or must not contain such objects.
+    /// Whether the model must, may or must not contain such objects; `required` if not given.
     #[ids(path = "applicability/@minOccurs @maxOccurs")]
     pub usage: Usage,
     /// Selects the objects that the specification is about: those that match all facets.
@@ -46,7 +46,8 @@ pub struct Specification {
 
 /// Whether a model must, may or must not contain the objects of a specification.
 ///
-/// IDS writes it as `minOccurs` and `maxOccurs`.
+/// IDS calls it the cardinality of the specification and writes it as `minOccurs` and
+/// `maxOccurs`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Ids)]
 pub enum Usage {
     /// The model needs at least one such object, and all of them must meet the requirements.

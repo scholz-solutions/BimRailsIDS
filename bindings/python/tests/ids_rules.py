@@ -57,6 +57,8 @@ LITERALS = {
 }
 BOUNDS = ["minInclusive", "minExclusive", "maxInclusive", "maxExclusive"]
 LENGTHS = ["length", "minLength", "maxLength"]
+# XML Schema ignores white space around a length.
+COUNT = r"[ \t\r\n]*[0-9]+[ \t\r\n]*"
 LIMITS = {base: ["pattern", "enumeration", *BOUNDS] for base in LITERALS}
 LIMITS["string"] = ["pattern", "enumeration", *LENGTHS]
 LIMITS["boolean"] = ["pattern"]
@@ -134,7 +136,7 @@ def is_contradiction(
     limits = (low, high)
     if least == "minLength":
         # libxml2 does not compare the lengths.
-        is_right = all(re.fullmatch("[0-9]+", it) for it in limits)
+        is_right = all(re.fullmatch(COUNT, it) for it in limits)
         return is_right and int(low) > int(high)
     if not all(is_literal(base, it) for it in limits):
         return False
@@ -192,7 +194,7 @@ def _is_wrong_limit(node: etree._Element) -> bool:
         if low is not None and is_contradiction(base, least, low, most, text):
             return True
     if kind in LENGTHS:
-        return re.fullmatch("[0-9]+", text) is None
+        return re.fullmatch(COUNT, text) is None
     holder = parent(parent(node))
     if base == "string" and _name(holder) in NAMES:
         return _is_wrong_name(text, is_class=_name(parent(holder)) == "entity")
