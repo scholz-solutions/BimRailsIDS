@@ -1,0 +1,6 @@
+[files]
+extend-exclude = ["*.lock", "target/", ".venv/"]
+
+[default.extend-words]
+# A category of characters in Unicode: decimal digits.
+nd = "nd"

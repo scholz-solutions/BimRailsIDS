@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ids:ids xmlns:ids="http://standards.buildingsmart.org/IDS" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://standards.buildingsmart.org/IDS http://standards.buildingsmart.org/IDS/0.9.7/ids.xsd">
+  <ids:info>
+    <ids:title>Ventilation by Brise & Kern</ids:title>
+    <ids:author>planning@brise.example.com</ids:author>
+    <ids:date>03.05.2027</ids:date>
+    <ids:colour>#3366CC</ids:colour>
+  </ids:info>
+  <ids:specifications>
+    <ids:specification name="Air volume of the air terminals" identifier="1" ifcVersion="IFC4X3">
+      <ids:applicability minOccurs="1" maxOccurs="unbounded">
+        <ids:entity>
+          <ids:name>
+            <ids:simpleValue>IfcAirTerminal</ids:simpleValue>
+          </ids:name>
+        </ids:entity>
+      </ids:applicability>
+      <ids:requirements>
+        <ids:property instructions="15 to 60 m³ per hour, entered in m³ per second.">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_AirTerminalOccurrence</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>AirFlowRate</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <xs:restriction base="xs:double">
+              <xs:minInclusive value="0,004"/>
+              <xs:maxInclusive value="0,017"/>
+            </xs:restriction>
+          </ids:value>
+        </ids:property>
+      </ids:requirements>
+    </ids:specification>
+    <ids:specification name="Air terminals belong to the ventilation" identifier="2" ifcVersion="IFC4X3">
+      <ids:applicability minOccurs="1" maxOccurs="unbounded">
+        <ids:entity>
+          <ids:name>
+            <ids:simpleValue>IfcAirTerminal</ids:simpleValue>
+          </ids:name>
+        </ids:entity>
+      </ids:applicability>
+      <ids:requirements>
+        <ids:partOf relation="IFCRELASSIGNSTOGROUP">
+          <ids:entity>
+            <ids:name>
+              <ids:simpleValue>IfcDistributionSystem</ids:simpleValue>
+            </ids:name>
+            <ids:predefinedType>
+              <ids:simpleValue>VENTILATION</ids:simpleValue>
+            </ids:predefinedType>
+          </ids:entity>
+        </ids:partOf>
+      </ids:requirements>
+    </ids:specification>
+  </ids:specifications>
+</ids:ids>

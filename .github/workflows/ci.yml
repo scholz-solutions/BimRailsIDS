@@ -1,0 +1,187 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+# The pinned version of an action also determines the version of the tool that it
+# installs (`latest-known` or no version), so that the action can verify the checksum.
+#
+# Only the Python jobs are slow. A pull request runs them only if they can be
+# affected, and only with the oldest Python version, but with many random documents.
+# The merge queue always runs everything, with few random documents.
+jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      python: ${{ steps.filter.outputs.python }}
+    steps:
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        if: github.event_name == 'pull_request'
+        with:
+          filters: |
+            python:
+              - .github/workflows/ci.yml
+              - .pre-commit-config.yaml
+              - bindings/python/**
+              - crates/**
+              - examples/**
+              - Cargo.toml
+              - Cargo.lock
+              - pyproject.toml
+              - rust-toolchain.toml
+              - uv.lock
+
+  prek:
+    name: prek hooks
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: j178/prek-action@a823005f58e444f53aa44082571ac2cc45c38a87 # v3.1.3
+        with:
+          prek-version: latest-known
+        env:
+          # These need the Rust toolchain or the Python environment and run in the
+          # jobs below.
+          SKIP: cargo-fmt,cargo-clippy,stubs,ty
+
+  rust:
+    name: Rust
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - uses: j178/prek-action@a823005f58e444f53aa44082571ac2cc45c38a87 # v3.1.3
+        with:
+          prek-version: latest-known
+          extra-args: --all-files cargo-fmt cargo-clippy
+          cache: false  # these hooks have no environments of their own
+
+      - name: Compile the examples in the documentation
+        run: cargo test --doc --locked
+
+      - name: Check the oldest supported Rust version
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          rustup toolchain install "$version" --profile minimal
+          cargo "+$version" check --workspace --locked
+
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
+        with:
+          tool: cargo-deny
+
+      # Without the known vulnerabilities, so that a new one does not block unrelated
+      # changes. Dependabot alerts report them.
+      - run: cargo deny check bans licenses sources
+
+  python:
+    name: Python ${{ matrix.python }}
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ${{ fromJSON(github.event_name == 'pull_request' && '["3.11"]' || '["3.11", "3.12", "3.13", "3.14", "3.15"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: py${{ matrix.python }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known
+          python-version: ${{ matrix.python }}
+          prune-cache: true
+
+      - name: Sync environment (builds the extension)
+        run: uv sync --locked
+
+      # The result does not depend on the Python version, so one is enough.
+      - uses: j178/prek-action@a823005f58e444f53aa44082571ac2cc45c38a87 # v3.1.3
+        if: matrix.python == '3.11'
+        with:
+          prek-version: latest-known
+          extra-args: --all-files stubs ty
+          cache: false
+
+      # The tests download the official schemas of buildingSMART.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: schemas
+        with:
+          path: bindings/python/.pytest_cache/d/ids-schemas
+          key: ids-schemas-${{ hashFiles('bindings/python/tests/ids_schemas.py') }}
+
+      # The merge queue has already tested the commit that is pushed to main. That run
+      # only fills the caches, which all others can read only from main.
+      - name: Run tests
+        if: github.event_name != 'push' || steps.schemas.outputs.cache-hit != 'true'
+        run: uv run --no-sync pytest bindings/python --examples "$EXAMPLES"
+        env:
+          EXAMPLES: ${{ github.event_name == 'pull_request' && '100' || '10' }}
+
+      - name: Run the example project
+        run: uv run --no-sync python examples/family_house
+
+  # The only required check. It must run, and fail, also when the run was cancelled:
+  # GitHub counts a skipped check as passed. Jobs skipped by the path filter are fine.
+  ci-ok:
+    name: CI OK
+    needs: [changes, prek, rust, python]
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check job results
+        run: |
+          echo "Job results: $RESULTS"
+          [[ ! "$RESULTS" =~ failure|cancelled ]]
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}

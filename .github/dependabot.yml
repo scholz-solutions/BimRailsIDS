@@ -1,0 +1,91 @@
+version: 2
+
+multi-ecosystem-groups:
+  dev-environment:
+    schedule:
+      interval: weekly
+
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    groups:
+      rust-dependencies:
+        update-types: [minor, patch]
+        patterns: ["*"]
+      rust-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: uv
+    directory: /
+    versioning-strategy: increase-if-necessary
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    groups:
+      python-dependencies:
+        update-types: [minor, patch]
+        patterns: ["*"]
+      python-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: pre-commit
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    # Dependabot has no security updates for pre-commit hooks, so no
+    # security group here.
+    groups:
+      pre-commit-hooks:
+        patterns: ["*"]
+
+  # Actions are pinned to commit SHAs with a version comment; Dependabot
+  # updates both. GitHub raises no security alerts for SHA-pinned actions,
+  # so there is no security group here: the weekly PR keeps them current.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  - package-ecosystem: rust-toolchain
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: docker
+    directory: /.devcontainer
+    multi-ecosystem-group: dev-environment
+    patterns: ["*"]
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: devcontainers
+    directory: /
+    multi-ecosystem-group: dev-environment
+    patterns: ["*"]
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: pip
+    directory: /.devcontainer
+    multi-ecosystem-group: dev-environment
+    patterns: ["*"]
+    cooldown:
+      default-days: 7

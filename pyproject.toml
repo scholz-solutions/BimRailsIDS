@@ -1,0 +1,29 @@
+[project]
+name = "bimrails-ids-workspace"
+version = "0"
+requires-python = ">=3.11"
+
+[dependency-groups]
+dev = [
+  "bimrails-ids",
+  "hypothesis>=6.177",
+  "lxml>=6.2.1",
+  "maturin>=1.16,<2",
+  "pytest>=9.2",
+  "pytest-xdist>=3.8",
+  "ty>=1.5.0",
+  "types-lxml>=2026.2.16",
+  "xmlschema>=4.3.2",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.dependency-groups]
+dev = { requires-python = ">=3.11.5" }
+
+[tool.uv.sources]
+bimrails-ids = { workspace = true }
+
+[tool.uv.workspace]
+members = ["bindings/python"]
