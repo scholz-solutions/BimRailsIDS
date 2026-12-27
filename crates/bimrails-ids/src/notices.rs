@@ -1,5 +1,4 @@
-//! What a person should know about a document: what is missing or wrong in it, and what was
-//! left out while reading it.
+//! What a person should know about a document: what is missing or wrong in it.
 //!
 //! The rules for the fields are annotations of the model. Only those for the values of a
 //! restriction are here, because they depend on its base.
@@ -15,13 +14,11 @@ use crate::rules::{self, Clause, Cx, Member, Present, holds};
 
 /// Something in a document that a person should look at.
 ///
-/// [`Document::from_xml`] says with it what it left out, and [`Document::notices`] what is
-/// missing or wrong.
+/// [`Document::notices`] says with it what is missing or wrong.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Notice {
     /// The path of the field, e.g. `specifications[0].requirements[1].data_type`. Indices
-    /// start at 0. For [`NoticeKind::Ignored`] it is the path in the file, e.g.
-    /// `ids/info/license`.
+    /// start at 0.
     pub path: String,
     /// What it is about.
     pub kind: NoticeKind,
@@ -41,9 +38,6 @@ pub enum NoticeKind {
     NotAllowed,
     /// Another part has the same identifier. The file is valid, but programs may confuse them.
     Repeated,
-    /// The file contains something that is missing in the document, because it is unknown at
-    /// this place, repeated or empty. Only [`Document::from_xml`] returns this kind.
-    Ignored,
 }
 
 impl NoticeKind {
@@ -55,7 +49,6 @@ impl NoticeKind {
             Self::Malformed => "malformed",
             Self::NotAllowed => "not allowed",
             Self::Repeated => "repeated",
-            Self::Ignored => "ignored",
         }
     }
 }
@@ -70,8 +63,7 @@ impl Document {
     /// Returns what is missing or wrong in the document, in its order.
     ///
     /// If there are none, or only those of the kind [`NoticeKind::Repeated`], the file from
-    /// [`to_xml`](Self::to_xml) is valid by the schema of IDS, if each `uri` is an address,
-    /// which the library does not check. It also follows the rules that
+    /// [`to_xml`](Self::to_xml) is valid by the schema of IDS. It also follows the rules that
     /// only the documentation of IDS has, as far as they can be checked without knowledge of
     /// IFC. A document with notices can still be edited and written, for example as a draft.
     ///
@@ -92,7 +84,7 @@ impl Document {
     #[must_use]
     pub fn notices(&self) -> Vec<Notice> {
         let mut search = Search::default();
-        search.node(self, &Path::Document, &Cx::new(self.version));
+        search.node(self, &Path::Document, &Cx::default());
         search.notices
     }
 }
@@ -191,37 +183,56 @@ impl<'a> Search<'a> {
     }
 
     /// Checks that the values in a restriction are written as its base asks for, or as the
-    /// place with this role does for a single text.
+    /// place with this role does for a single text, and that its limits leave some value.
     fn literals(&mut self, restriction: &Restriction, path: &Path<'_>, role: &str) {
-        let format = match &restriction.base {
-            Some(BaseType::String) if role == "class" => Format::Class,
-            Some(BaseType::String) if role == "name" => Format::Filled,
-            Some(BaseType::Double | BaseType::Float) => Format::Double,
-            Some(BaseType::Decimal) => Format::Decimal,
-            Some(BaseType::Integer) => Format::Integer,
-            Some(BaseType::Boolean) => Format::Boolean,
-            Some(BaseType::Date) => Format::Date,
-            Some(BaseType::DateTime) => Format::DateTime,
-            Some(BaseType::Time) => Format::Time,
-            Some(BaseType::Duration) => Format::Duration,
-            Some(BaseType::String | BaseType::AnyUri | BaseType::Other(_)) | None => return,
-        };
-        let limits = [
+        let least = [
             ("min_inclusive", &restriction.min_inclusive),
             ("min_exclusive", &restriction.min_exclusive),
+        ];
+        let most = [
             ("max_inclusive", &restriction.max_inclusive),
             ("max_exclusive", &restriction.max_exclusive),
         ];
-        for (number, enumeration) in restriction.enumerations.iter().enumerate() {
-            if let Some(text) = &enumeration.value {
-                let path = Path::Field(path, "enumerations");
-                let path = Path::Number(&path, number);
-                self.format(text, format, &Path::Field(&path, "value"));
+        if let Some(format) = format_of(restriction.base.as_ref(), role) {
+            for (number, enumeration) in restriction.enumerations.iter().enumerate() {
+                if let Some(text) = &enumeration.value {
+                    let path = Path::Field(path, "enumerations");
+                    let path = Path::Number(&path, number);
+                    self.format(text, format, &Path::Field(&path, "value"));
+                }
             }
+            for (name, text) in least.iter().chain(&most) {
+                if let Some(text) = text {
+                    self.format(text, format, &Path::Field(path, name));
+                }
+            }
+            self.contradictions(&least, &most, format, path);
         }
-        for (name, text) in limits {
-            if let Some(text) = text {
-                self.format(text, format, &Path::Field(path, name));
+        let shortest = [("min_length", &restriction.min_length)];
+        let longest = [("max_length", &restriction.max_length)];
+        self.contradictions(&shortest, &longest, Format::Count, path);
+    }
+
+    /// Finds an upper limit that leaves no value above the lower one.
+    fn contradictions(
+        &mut self,
+        least: &[(&'static str, &Option<String>)],
+        most: &[(&'static str, &Option<String>)],
+        format: Format,
+        path: &Path<'_>,
+    ) {
+        for (name, high) in most {
+            let wrong = least.iter().find_map(|(other, low)| {
+                let (low, high) = (low.as_ref()?, high.as_ref()?);
+                // XML Schema allows two equal limits if both or none of them are exclusive.
+                let is_same_kind = other.ends_with("_exclusive") == name.ends_with("_exclusive");
+                let mut orders = format.orders(low, high).into_iter().peekable();
+                let is_wrong = orders.peek().is_some()
+                    && orders.all(|it| it.is_gt() || it.is_eq() && !is_same_kind);
+                is_wrong.then(|| format!("leaves no value, because `{other}` is `{low}`"))
+            });
+            if let Some(text) = wrong {
+                self.add(&Path::Field(path, name), NoticeKind::NotAllowed, text);
             }
         }
     }
@@ -229,6 +240,23 @@ impl<'a> Search<'a> {
     fn add(&mut self, path: &Path<'_>, kind: NoticeKind, text: impl Into<String>) {
         let (path, text) = (path.to_string(), text.into());
         self.notices.push(Notice { path, kind, text });
+    }
+}
+
+/// How the values of a restriction with this base are written, if not any text is right.
+fn format_of(base: Option<&BaseType>, role: &str) -> Option<Format> {
+    match base {
+        Some(BaseType::String) if role == "class" => Some(Format::Class),
+        Some(BaseType::String) if role == "name" => Some(Format::Filled),
+        Some(BaseType::Double | BaseType::Float) => Some(Format::Double),
+        Some(BaseType::Decimal) => Some(Format::Decimal),
+        Some(BaseType::Integer) => Some(Format::Integer),
+        Some(BaseType::Boolean) => Some(Format::Boolean),
+        Some(BaseType::Date) => Some(Format::Date),
+        Some(BaseType::DateTime) => Some(Format::DateTime),
+        Some(BaseType::Time) => Some(Format::Time),
+        Some(BaseType::Duration) => Some(Format::Duration),
+        Some(BaseType::String | BaseType::AnyUri | BaseType::Other(_)) | None => None,
     }
 }
 

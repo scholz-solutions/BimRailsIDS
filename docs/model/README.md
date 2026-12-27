@@ -56,6 +56,5 @@ erDiagram
 - A `Value` is a text or a `Restriction`.
 - `identifier` is no key. It is optional, and files that are merged can have the
   [same one](../guide.md#merge-files).
-- The value lists are left out: `Version`, `Usage`, `IfcVersion`, `Cardinality`, `Relation` and `BaseType`. A
-  field shows only the texts that IDS has. Other texts of a file are kept in the variant `Other`, except in
-  `Version`.
+- The value lists are left out: `Usage`, `IfcVersion`, `Cardinality`, `Relation` and `BaseType`. A field shows
+  only the texts that IDS has. Other texts of a file are kept in the variant `Other`.

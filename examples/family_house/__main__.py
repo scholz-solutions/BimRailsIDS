@@ -1,33 +1,36 @@
-"""The requirements for a model of a family house: every step, in the order in which it
-happens.
-"""
+"""Writes the IDS files for the house and checks them with the schema of buildingSMART."""
 
-import inspect
-import shutil
+from pathlib import Path
 
-import architect_linden
-import client_max
-from check import EXPECTED, check
-from files import OUTPUT
+import bimrails_ids as ids
+import xmlschema
+from house import CLASSES, document_for
 
-STORY = (
-    client_max.write_requirements,
-    client_max.split_by_milestone,
-    architect_linden.repair_ventilation,
-    architect_linden.merge,
-    architect_linden.list_properties,
-    architect_linden.convert_for_brise,
-)
+OUTPUT = Path(__file__).parent / "output"
+SCHEMA = "https://standards.buildingsmart.org/IDS/1.0/ids.xsd"
+# These are no part of a document.
+OTHERS = {"Error", "Notice", "edit", "find_all"}
 
 
 def main() -> None:
-    """Runs all steps and checks the files."""
-    shutil.rmtree(OUTPUT, ignore_errors=True)
-    for step in STORY:
-        print(f"\n{inspect.getdoc(step)}\n")
-        step()
-    check()
-    print(f"\nAll {len(EXPECTED)} files are valid by the schemas of buildingSMART.")
+    schema = xmlschema.XMLSchema10(SCHEMA)
+    documents = {model: document_for(model) for model in CLASSES}
+    OUTPUT.mkdir(exist_ok=True)
+    for model, document in documents.items():
+        if notices := document.notices():
+            raise RuntimeError(f"{model}: {'; '.join(map(str, notices))}")
+        path = OUTPUT / f"{model}.ids"
+        path.write_bytes(document.to_xml())
+        schema.validate(path)
+        if ids.Document.from_xml(path.read_bytes()) != document:
+            raise RuntimeError(f"{model}: has another content after reading it")
+        print(f"\n{path.name}")
+        for specification in document.specifications:
+            print(f"  {specification.usage:<10}  {specification.name}")
+
+    for name in set(ids.__all__) - OTHERS:
+        if not any(ids.find_all(it, getattr(ids, name)) for it in documents.values()):
+            raise RuntimeError(f"{name}: not used")
 
 
 if __name__ == "__main__":

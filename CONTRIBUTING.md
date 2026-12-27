@@ -32,8 +32,8 @@ just fmt    # format everything
 just check  # run all hooks and tests
 ```
 
-Please do not add a version of IDS before buildingSMART has published its schema, because its
-content can still change.
+The library supports only final versions of IDS. Please do not add a draft, because its content can
+still change.
 
 If you add an entity or a reference to the model, update the diagram in
 [docs/model/README.md](docs/model/README.md) too. No check reports it when it is out of
@@ -42,8 +42,8 @@ date.
 ## Tests
 
 All tests are [Hypothesis](https://hypothesis.readthedocs.io) tests that draw files
-from the official schemas. Please do not add tests with handwritten examples. The only one is
-[the requirements of Max Mustermann](examples/family_house/README.md) (`just example`), a
-story that uses every type of the model. If you add a type, give it a place in the story. The
+from the official schema. Please do not add tests with handwritten examples. The only one is
+[the house of Max Mustermann](examples/family_house/README.md) (`just example`), a
+set of files that uses every type of the model. If you add a type, use it there. The
 [README of the tests](bindings/python/tests/README.md) explains this rule, describes
 each test and shows how to run a part of them and how to reproduce a failure.

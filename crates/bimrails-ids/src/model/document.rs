@@ -1,20 +1,13 @@
 //! The document and the information about it.
 
-use std::fmt;
-use std::str::FromStr;
-
 use bimrails_ids_derive::Ids;
 
 use super::Specification;
-use crate::Error;
 use crate::node::{self, Part};
 
 /// An IDS document: a list of specifications that an IFC model can be checked against.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Ids)]
 pub struct Document {
-    /// Version of the IDS standard. To convert a document, set another one.
-    #[ids(skip)]
-    pub version: Version,
     /// Information about the document.
     #[ids(path = "info")]
     pub info: Info,
@@ -32,8 +25,7 @@ pub struct Info {
     /// Who has the copyright.
     #[ids(path = "copyright")]
     pub copyright: Option<String>,
-    /// Version of the document, as its author counts it. That of the standard is
-    /// [`Document::version`].
+    /// Version of the document, as its author counts it.
     #[ids(path = "version")]
     pub version: Option<String>,
     /// What the document is about.
@@ -128,47 +120,4 @@ pub fn edit<T: Part>(within: &mut dyn Part, mut change: impl FnMut(&mut T)) {
 #[must_use]
 pub fn find_all<T: Part>(within: &dyn Part) -> Vec<&T> {
     node::find(within)
-}
-
-/// Version of the IDS standard. The name is the number, e.g. `1.0`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
-#[non_exhaustive]
-pub enum Version {
-    /// 0.9.7, the last version before 1.0. It names IFC 4.3 in another way.
-    V0_9_7,
-    /// 1.0, the first final version, published in June 2024.
-    #[default]
-    V1_0,
-}
-
-impl Version {
-    const ALL: [Self; 2] = [Self::V0_9_7, Self::V1_0];
-
-    /// Returns the name of the version.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::V0_9_7 => "0.9.7",
-            Self::V1_0 => "1.0",
-        }
-    }
-}
-
-impl fmt::Display for Version {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.pad(self.name())
-    }
-}
-
-/// Reads the name of a version, e.g. `1.0`.
-impl FromStr for Version {
-    type Err = Error;
-
-    fn from_str(name: &str) -> Result<Self, Error> {
-        let version = Self::ALL.into_iter().find(|it| it.name() == name);
-        version.ok_or_else(|| {
-            let names = Self::ALL.map(Self::name).join("` or `");
-            Error::new("version", format!("`{name}` must be one of `{names}`"))
-        })
-    }
 }

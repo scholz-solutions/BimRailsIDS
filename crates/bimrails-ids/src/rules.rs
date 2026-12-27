@@ -1,13 +1,11 @@
 //! The rules in the `ids` annotations: which fields and values are allowed or required, and
 //! the conditions under which a rule applies.
 
-use crate::Version;
 use crate::format::Format;
 
 /// What conditions are checked against: the place of a value in the document.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Cx<'a> {
-    pub(crate) version: Version,
     /// Role of the value, from the annotation `role`.
     pub(crate) role: &'static str,
     /// The fields of the struct that have a value. Only `notices` knows them.
@@ -17,23 +15,11 @@ pub(crate) struct Cx<'a> {
 /// The name of a field that has a value, and its text.
 pub(crate) type Present<'a> = (&'static str, Option<&'a str>);
 
-impl Cx<'_> {
-    /// The context of a whole document.
-    pub(crate) fn new(version: Version) -> Self {
-        Self {
-            version,
-            role: "",
-            fields: &[],
-        }
-    }
-}
-
 /// A condition. It holds if one of its clauses does.
 pub(crate) type Cond = &'static [Clause];
 
 /// Tests that must all pass. Without any, the clause always holds.
 pub(crate) struct Clause {
-    pub(crate) version: Option<Version>,
     pub(crate) role: Option<&'static str>,
     pub(crate) not_role: Option<&'static str>,
     /// Fields of the same struct that must have a value, or this text.
@@ -48,8 +34,7 @@ impl Clause {
             let mut own = cx.fields.iter().filter(|(name, _)| name == field);
             own.any(|(_, own)| text.is_none() || own == text)
         };
-        self.version.is_none_or(|version| version == cx.version)
-            && self.role.is_none_or(|role| role == cx.role)
+        self.role.is_none_or(|role| role == cx.role)
             && self.not_role.is_none_or(|role| role != cx.role)
             && self.present.iter().all(is_present)
             && !self.absent.iter().any(is_present)
@@ -109,7 +94,6 @@ impl Member {
     /// keeps the role, because it belongs to the field that holds the choice.
     pub(crate) fn cx(&self, cx: &Cx<'_>) -> Cx<'static> {
         Cx {
-            version: cx.version,
             role: match self.holds {
                 Holds::Variant => cx.role,
                 _ => self.role,

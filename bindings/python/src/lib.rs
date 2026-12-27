@@ -24,7 +24,7 @@ mod model {
     use pyo3::prelude::*;
     use pyo3::types::{PyDict, PyType};
 
-    use crate::bridge::{Bridge, Functions, Name, Replacement, fields, named, repr};
+    use crate::bridge::{Bridge, Functions, Replacement, fields, named, repr};
 
     include!(concat!(env!("OUT_DIR"), "/model.rs"));
 }

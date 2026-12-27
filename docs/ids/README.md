@@ -42,34 +42,22 @@ Three checks are easily confused:
 
 | Check | Question | Tool |
 | --- | --- | --- |
-| schema | Is the file built correctly? | `notices` of this library, or any validator for XML Schema |
+| schema | Is the file built correctly? | any validator for XML Schema; `notices` finds the same mistakes in the model of this library, without the schema |
 | content | Does the file make sense for IFC, for example do its classes exist? | [IDS-Audit-tool](https://github.com/buildingSMART/IDS-Audit-tool), in parts [`notices`](structure.md#rules-outside-of-the-schema) |
 | model | Does a model meet the requirements? | a checker such as [IfcTester](https://docs.ifcopenshell.org/ifctester.html) |
 
 ## Versions
 
-| Version | Status | In this library |
-| --- | --- | --- |
-| up to 0.9.6 | drafts, mostly with other elements and attributes | refused |
-| 0.9.7 | [draft](https://standards.buildingsmart.org/IDS/0.9.7/ids.xsd) of 2023 and 2024 | read and written |
-| 1.0 | [final standard](https://github.com/buildingSMART/IDS/releases), June 2024 | read and written, the default |
-| 1.1 | in development on a [branch](https://github.com/buildingSMART/IDS/tree/ver/1.1.x), without a release (December 2026) | refused |
+**1.0** is the only final version ([June 2024](https://github.com/buildingSMART/IDS/releases)), and the only one
+that the library reads and writes. `from_xml` refuses a file that names another one:
 
-**Use 1.0.** It is the only final version. 0.9.7 matters for files and programs from the time before it. The
-IDS-Audit-tool accepts both and, in our runs, advised to update files in 0.9.7 before passing them on.
-
-**0.9.7 and 1.0** differ in one point: IFC 4.3 is called `IFC4X3` in 0.9.7 and `IFC4X3_ADD2` in 1.0. This applies to
-the schema that buildingSMART publishes for 0.9.7. Earlier drafts had the same number but another
-structure. The library reports their elements as ignored.
-
-**Files up to 0.9.6** are not valid in 1.0. For example, they call the name of a property `name` instead of
-`baseName`, and they have the cardinality in other places. Create them again with the program that they
-come from.
-
-**1.1** allows an additional attribute so far: `uri` also in the applicability.
+| Version | Why not |
+| --- | --- |
+| up to 0.9.7 | drafts. The [schema of 0.9.7](https://standards.buildingsmart.org/IDS/0.9.7/ids.xsd) itself says that it must not be used in production. Create the file again with a current program. |
+| 1.1 | in development on a [branch](https://github.com/buildingSMART/IDS/tree/ver/1.1.x), without a release (December 2026) |
 
 The namespace is the same in all versions. Only the address of the schema in `xsi:schemaLocation` names the
-version. It is optional and can be wrong: the test files in the release of 1.0 still named 0.9.7.
+version. It is optional, and the library reads a file without it as 1.0.
 
 ## Glossary
 

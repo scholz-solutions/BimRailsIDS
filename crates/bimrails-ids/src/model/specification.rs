@@ -51,13 +51,13 @@ pub struct Specification {
 pub enum Usage {
     /// The model needs at least one such object, and all of them must meet the requirements.
     #[default]
-    #[ids(value = "required", texts = "1 unbounded")]
+    #[ids(value = "required", text = "1 unbounded")]
     Required,
     /// The model may have no such object. All that it has must meet the requirements.
-    #[ids(value = "optional", texts = "0 unbounded")]
+    #[ids(value = "optional", text = "0 unbounded")]
     Optional,
     /// The model must not have such an object.
-    #[ids(value = "prohibited", texts = "0 0")]
+    #[ids(value = "prohibited", text = "0 0")]
     Prohibited,
     /// Other numbers, which IDS does not allow, e.g. `1 1`.
     #[ids(other)]
@@ -73,8 +73,8 @@ pub enum IfcVersion {
     /// IFC 4.
     #[ids(value = "IFC4")]
     Ifc4,
-    /// IFC 4.3, which IDS 0.9.7 calls `IFC4X3`.
-    #[ids(value = "IFC4X3_ADD2", texts = "0.9.7: IFC4X3 | IFC4X3_ADD2")]
+    /// IFC 4.3.
+    #[ids(value = "IFC4X3_ADD2")]
     Ifc4x3Add2,
     /// A version that IDS does not have.
     #[ids(other)]

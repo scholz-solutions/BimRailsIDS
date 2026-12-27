@@ -5,16 +5,15 @@ Read, edit and write IDS files in Python and Rust.
 [IDS](https://github.com/buildingSMART/IDS/blob/development/Documentation/UserManual/README.md)
 (Information Delivery Specification) is the format of buildingSMART for requirements on
 the information in IFC models. IFC is the open format for building models. An IDS file can say, for
-example, that every wall needs a fire rating. BimRailsIDS supports the versions 0.9.7 and 1.0
-([other versions](https://github.com/scholz-solutions/BimRailsIDS/blob/main/docs/ids/README.md#versions)).
+example, that every wall needs a fire rating. BimRailsIDS supports IDS 1.0, the only final
+version ([drafts](https://github.com/scholz-solutions/BimRailsIDS/blob/main/docs/ids/README.md#versions)).
 
 It can:
 
-- read files, also with mistakes, and say what it could not read
+- read files, also with mistakes
 - find and change specifications, requirements and values at any depth
 - write files, also unfinished ones
 - list what is missing or wrong in a document
-- convert files between the two versions
 
 It does not check IFC models, and it does not know the classes, properties and data types of IFC. It
 therefore does not notice a misspelt class such as `IFCWAL`. Use these programs for that:
@@ -74,19 +73,16 @@ use std::fs;
 use bimrails_ids::Document;
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let (document, ignored) = Document::from_xml(fs::read("fire.ids")?)?;
+    let document = Document::from_xml(fs::read("fire.ids")?)?;
     for specification in &document.specifications {
         println!("{}", specification.name.as_deref().unwrap_or("no name"));
     }
-    for notice in ignored.iter().chain(&document.notices()) {
+    for notice in document.notices() {
         println!("{notice}");
     }
     Ok(())
 }
 ```
-
-`ignored` lists the content of the file that is not part of IDS and therefore missing in the
-document.
 
 ## Documentation
 
@@ -96,15 +92,9 @@ document.
   [`__init__.py`](https://github.com/scholz-solutions/BimRailsIDS/blob/main/bindings/python/python/bimrails_ids/__init__.py)
 - [Model](https://github.com/scholz-solutions/BimRailsIDS/blob/main/docs/model/README.md): diagram of the types and their relations
 - [IDS](https://github.com/scholz-solutions/BimRailsIDS/blob/main/docs/ids/README.md): what the standard is for, its versions, structure and rules
-- [The requirements of Max Mustermann](https://github.com/scholz-solutions/BimRailsIDS/blob/main/examples/family_house/README.md):
-  requirements for a family house from several parties, as a Python program
+- [The house of Max Mustermann](https://github.com/scholz-solutions/BimRailsIDS/blob/main/examples/family_house/README.md):
+  what belongs in which model of a family house, with one IDS file for each model
 - [Architecture](https://github.com/scholz-solutions/BimRailsIDS/blob/main/docs/architecture.md): how the code is organised
-
-## Other libraries
-
-There is another Rust crate, [`openbim-ids`](https://docs.rs/openbim-ids). By its documentation, it
-reads and writes IDS 1.0 and can check a document against the IFC schemas, with a feature that depends
-on crates under the AGPL. We have not tested it.
 
 ## Contributing
 

@@ -21,7 +21,7 @@ from hypothesis import strategies as st
 from ids_documents import TEXT
 from ids_drafts import drafts, in_order
 from ids_rules import Rules, place_of
-from ids_schemas import Schemas, Version, each_version
+from ids_schema import Schema
 from lxml import etree
 
 # There are many rules to break, and the documents are small.
@@ -41,24 +41,20 @@ def _field(document: Document, path: str) -> object:
     return value
 
 
-@each_version
 @many
 @given(data=st.data())
-def test_notices_find_all_that_is_wrong(
-    schemas: Schemas, version: Version, data: st.DataObject
-):
-    draft = data.draw(drafts(version))
+def test_notices_find_all_that_is_wrong(schema: Schema, data: st.DataObject):
+    draft = data.draw(drafts())
     xml = draft.to_xml()
     note(xml)
-    document, ignored = Document.from_xml(xml)
-    assert ignored == ()
+    document = Document.from_xml(xml)
     assert document == in_order(draft)
     notices = document.notices()
     repeated = [it for it in notices if it.kind == "repeated"]
     wrong = [it for it in notices if it.kind != "repeated"]
     event("wrong" if wrong else "right")
 
-    rules = Rules(xml, schemas.load(version))
+    rules = Rules(xml, schema)
     assert {place_of(it.path) for it in wrong} == rules.places
     limits = {path for path, is_wrong in rules.limits.items() if is_wrong}
     assert {it.path for it in wrong if it.path in rules.limits} == limits
@@ -95,10 +91,9 @@ IMPOSSIBLE = st.one_of(
 )
 
 
-@each_version
 @given(data=st.data())
-def test_what_xml_cannot_contain_is_an_error(version: Version, data: st.DataObject):
-    draft = data.draw(drafts(version))
+def test_what_xml_cannot_contain_is_an_error(data: st.DataObject):
+    draft = data.draw(drafts())
     (kind, field), wrong = data.draw(IMPOSSIBLE)
     document = edit(draft, kind, lambda it: it.__replace__(**{field: wrong}))
     assume(find_all(document, kind))

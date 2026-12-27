@@ -8,7 +8,7 @@ from functools import cache
 from typing import Any, TypeAlias
 
 from hypothesis import strategies as st
-from ids_schemas import IDS, XS, XSI, Schemas, Version
+from ids_schema import IDS, XS, XSI, Schema
 from ids_xml import RESTRICTION, SCHEMA_LOCATION, location
 from lxml import etree
 from xmlschema.validators import XsdElement, XsdGroup, XsdList, XsdUnion
@@ -155,13 +155,13 @@ class _Builder:
 
 
 @st.composite
-def documents(draw: st.DrawFn, schemas: Schemas, version: Version) -> etree._Element:
-    """Files of a version."""
+def documents(draw: st.DrawFn, schema: Schema) -> etree._Element:
+    """Files of IDS 1.0."""
     own, other = draw(PREFIXES)
     namespaces = {own: IDS, other: XS, "xsi": XSI}
     root = etree.Element(f"{{{IDS}}}ids", nsmap=namespaces)
     # The schema does not require the only place where a file can name its version.
-    if version != "1.0" or draw(st.booleans()):
-        root.set(SCHEMA_LOCATION, location(version))
-    _Builder(draw, other).element(root, schemas.load(version).root)
+    if draw(st.booleans()):
+        root.set(SCHEMA_LOCATION, location("1.0"))
+    _Builder(draw, other).element(root, schema.root)
     return root

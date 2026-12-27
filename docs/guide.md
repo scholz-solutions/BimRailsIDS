@@ -10,7 +10,6 @@ functions. The [documentation of the standard](ids/README.md) explains the terms
 - [Usage of a specification](#usage-of-a-specification)
 - [Cardinality of a requirement](#cardinality-of-a-requirement)
 - [See what is missing or wrong](#see-what-is-missing-or-wrong)
-- [Convert between versions](#convert-between-versions)
 - [Merge files](#merge-files)
 - [Check a file with the IDS-Audit-tool](#check-a-file-with-the-ids-audit-tool)
 - [What gets lost](#what-gets-lost)
@@ -28,18 +27,11 @@ from pathlib import Path
 
 import bimrails_ids as ids
 
-document, ignored = ids.Document.from_xml(Path("requirements.ids").read_bytes())
-for notice in ignored:
-    print(notice)  # e.g. "ids/info/license: ignored, because it is unknown here, …"
-
+document = ids.Document.from_xml(Path("requirements.ids").read_bytes())
 info = document.info.__replace__(date="2026-12-31", milestone="Tender")
 document = document.__replace__(info=info)
 Path("copy.ids").write_bytes(document.to_xml())
 ```
-
-`ignored` lists the content of the file that the document does not contain. If you write the document,
-this content is gone. Show the list to the user before you replace a file, because IDS requires that
-no data is lost without notice ([obligations](ids/structure.md#obligations-of-programs)).
 
 All objects are immutable. `__replace__` returns a copy with other values; from Python 3.13 on, you can
 write `copy.replace(document, info=info)` instead.
@@ -48,6 +40,9 @@ Read the file as bytes, not as text: `from_xml` finds out the encoding. It accep
 XML, such as control characters or a `&` that is not escaped, and elements in a wrong order. Values
 that IDS does not allow stay in the document as they are, and
 [`notices`](#see-what-is-missing-or-wrong) reports them.
+
+Elements and attributes that are not part of IDS, such as those of a vendor, are dropped on reading and
+therefore missing when you write the document. [What gets lost](#what-gets-lost) has the details.
 
 You can write a document that is still incomplete and read it again later.
 
@@ -222,6 +217,9 @@ document = ids.edit(
 )
 ```
 
+The [example](../examples/family_house/README.md) uses `prohibited` to keep pipes and cables out of the architecture
+model.
+
 IDS allows no other numbers. If a file has some, `usage` contains both, e.g. `"1 1"`, and
 `notices` reports it. That is also what you get if a file has neither attribute, because the
 default of both is 1.
@@ -259,8 +257,8 @@ for notice in document.notices():
     print(notice)  # e.g. "info.title: missing"
 ```
 
-`notices` compares the document with the schema of its version and with the rules in the documentation of
-IDS. It only reads the document. A `Notice` has these attributes:
+`notices` checks the document against the rules of IDS, those of the schema and those in its
+documentation. It works on the document, not on the XML, and changes nothing. A `Notice` has these attributes:
 
 | Attribute | Content |
 | --- | --- |
@@ -272,9 +270,8 @@ IDS. It only reads the document. A `Notice` has these attributes:
 | --- | --- |
 | `missing` | IDS requires the field. |
 | `malformed` | The value is not written as it has to be, e.g. a number with a comma. |
-| `not allowed` | IDS does not allow the value here. |
+| `not allowed` | IDS does not allow the value here, or it contradicts another one, e.g. a minimum above the maximum. |
 | `repeated` | Two specifications have the same identifier. The file is valid, but programs may confuse them. |
-| `ignored` | Only from `from_xml`: the document does not contain this part of the file. `path` is the path in the file, and its numbers start at 1. |
 
 If there are no notices or only those of the kind `repeated`, the file is valid by the schema. This does
 not mean that a specification makes sense for IFC. The library does not know whether a class, property or data
@@ -282,43 +279,13 @@ type exists, or whether a value fits its data type.
 [Rules outside of the schema](ids/structure.md#rules-outside-of-the-schema) lists what `notices`
 checks and what it does not.
 
-## Convert between versions
-
-Set the version:
-
-```python
-document = document.__replace__(version="0.9.7")
-old = document.to_xml()
-document = document.__replace__(version="1.0")
-```
-
-The two versions differ only in the name of IFC 4.3, which is `IFC4X3` in 0.9.7 and `IFC4X3_ADD2` in 1.0. In
-the library, it is always `IFC4X3_ADD2`, and `to_xml` writes the name of the version.
-
-0.9.7 was a draft. Convert files to 1.0 before you pass them on, and write 0.9.7 only for a program that
-reads nothing else. [Versions](ids/README.md#versions) explains why older drafts are not
-supported.
-
-If a file does not name its version, the library reads it as 1.0. If it is an old one, `IFC4X3` stays in
-`ifc_versions`, and `notices` reports it. Replace it with `IFC4X3_ADD2`:
-
-```python
-def rename(specification: ids.Specification) -> ids.Specification:
-    names = {"IFC4X3": "IFC4X3_ADD2"}
-    versions = [names.get(it, it) for it in specification.ifc_versions]
-    return specification.__replace__(ifc_versions=versions)
-
-
-document = ids.edit(document, ids.Specification, rename)
-```
-
 ## Merge files
 
 Each specification is checked on its own, so you can put those of several files into one document:
 
 ```python
 documents = [
-    ids.Document.from_xml(Path(name).read_bytes())[0]
+    ids.Document.from_xml(Path(name).read_bytes())
     for name in ("architecture.ids", "structure.ids")
 ]
 merged = ids.Document(
@@ -328,7 +295,7 @@ merged = ids.Document(
 repeated = [it for it in merged.notices() if it.kind == "repeated"]
 ```
 
-The files may have different versions. The information about them is not merged: `milestone` and `purpose`
+The information about the files is not merged: `milestone` and `purpose`
 apply to a whole file, so check that they still fit.
 
 An identifier can occur in several files. `notices` then reports it as `repeated`, and you
@@ -367,10 +334,13 @@ Neither of them checks an IFC model. [IfcTester](https://docs.ifcopenshell.org/i
 
 A file that is read and written again contains the same data, except for:
 
-- **What `from_xml` reports as ignored**, e.g. elements of a vendor, `xs:totalDigits`, and markup
-  inside of an `xs:documentation`.
-- **Comments, processing instructions and a `DOCTYPE`.** `from_xml` does not report them.
-- **Characters that XML does not allow.** `from_xml` drops them without a notice.
+- **Content that is not part of IDS**, e.g. elements of a vendor, `xs:totalDigits`, and markup inside of an
+  `xs:documentation`.
+- **Repeated elements** that may occur only once. The first one counts.
+- **Comments, processing instructions and a `DOCTYPE`.**
+- **Characters that XML does not allow.**
+
+`notices` does not report this, because it checks the document and not the file.
 
 The form of the file can change without a change of the data:
 
@@ -378,7 +348,7 @@ The form of the file can change without a change of the data:
 - The facets of an applicability are in the order of the schema. Those of the requirements keep
   their order.
 - `minOccurs` and `maxOccurs` are always written, also if the file left out one of them.
-- The address of the schema is always the official one of the version.
+- The address of the schema is always the official one.
 
 ## Errors
 
@@ -396,7 +366,7 @@ except ids.Error as error:
 - the file is truncated, is not XML or is nested too deeply
 - its encoding is unknown or wrong
 - the root element is not `ids` in the namespace of IDS
-- it names another version than 0.9.7 and 1.0
+- it names another version of IDS than 1.0 ([versions](ids/README.md#versions))
 
 `to_xml` fails only if XML cannot represent the content: for control characters, an IFC version that is
 not one word, and a `usage` that is neither one of the three texts nor two words.
@@ -415,7 +385,7 @@ they are in Python:
 | struct | immutable class; the constructor takes keyword arguments |
 | enum with content: `Facet`, `Value` | one class per variant, e.g. `Facet.Entity`, with the content in `value` |
 | value list, e.g. `Cardinality` | `str` with the text of the file, e.g. `"required"` |
-| `Version`, `NoticeKind` | `str` with the name, e.g. `"1.0"`, `"not allowed"` |
+| `NoticeKind` | `str` with the name, e.g. `"not allowed"` |
 | `String` | `str` |
 | `Vec` | `tuple`; parameters take any sequence |
 | `Error` | `ids.Error`, a `ValueError` |
@@ -438,8 +408,7 @@ import asyncio
 
 
 async def read(data: bytes) -> ids.Document:
-    document, _ = await asyncio.to_thread(ids.Document.from_xml, data)
-    return document
+    return await asyncio.to_thread(ids.Document.from_xml, data)
 ```
 
 ## Rust
@@ -452,11 +421,10 @@ use std::error::Error;
 use std::fs;
 
 use bimrails_ids::model::{IfcVersion, Property, Specification};
-use bimrails_ids::{Document, Version, find_all};
+use bimrails_ids::{Document, find_all};
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let (mut document, ignored) = Document::from_xml(fs::read("requirements.ids")?)?;
-    document.version = Version::V1_0;
+    let mut document = Document::from_xml(fs::read("requirements.ids")?)?;
     document.edit(|specification: &mut Specification| {
         if !specification.ifc_versions.contains(&IfcVersion::Ifc4) {
             specification.ifc_versions.push(IfcVersion::Ifc4);
@@ -466,7 +434,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let properties = find_all::<Property>(specification);
         println!("{} properties", properties.len());
     }
-    for notice in ignored.iter().chain(&document.notices()) {
+    for notice in document.notices() {
         println!("{notice}");
     }
     fs::write("copy.ids", document.to_xml()?)?;

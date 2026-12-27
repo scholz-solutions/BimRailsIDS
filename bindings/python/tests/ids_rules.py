@@ -9,8 +9,9 @@ IDS-Audit-tool (<https://github.com/buildingSMART/IDS-Audit-tool>).
 import re
 from functools import cache
 
+import xmlschema
 from elementpath.regex import RegexError, translate_pattern
-from ids_schemas import IDS, XS, Schema
+from ids_schema import IDS, XS, Schema
 from ids_xml import RESTRICTION, find, parent
 from lxml import etree
 
@@ -60,7 +61,7 @@ LIMITS = {base: ["pattern", "enumeration", *BOUNDS] for base in LITERALS}
 LIMITS["string"] = ["pattern", "enumeration", *LENGTHS]
 LIMITS["boolean"] = ["pattern"]
 # The limits whose value has a form that depends on the type.
-WITH_TYPE = [f"{{{XS}}}{it}" for it in ["pattern", "enumeration", *BOUNDS]]
+WITH_TYPE = [f"{{{XS}}}{it}" for it in ["pattern", "enumeration", *BOUNDS, *LENGTHS]]
 # Only the audit tool has these (`XsRestriction.g.cs`). It checks no more of an `xs:anyURI`
 # than that it has no spaces, and the documentation says nothing about it.
 LITERALS |= {"float": LITERALS["double"], "decimal": _NUMBER}
@@ -75,6 +76,11 @@ CONFLICTS = [
     set(LENGTHS[:2]),
     {"length", "maxLength"},
 ]
+
+# The lower and upper limits that must leave some value, e.g. by
+# https://www.w3.org/TR/xmlschema-2/#minInclusive-less-than-equal-to-maxInclusive.
+ORDERS = [(least, most) for least in BOUNDS[:2] for most in BOUNDS[2:]]
+ORDERS += [("minLength", "maxLength")]
 
 _TYPES = etree.XMLSchema(
     etree.fromstring(
@@ -97,21 +103,63 @@ def is_literal(base: str, text: str) -> bool:
     return is_right and _TYPES.validate(node)
 
 
+def _restriction(base: str, **limits: str) -> etree._Element:
+    """A schema with a restriction."""
+    schema = etree.Element(f"{{{XS}}}schema", nsmap={"xs": XS})
+    simple = etree.SubElement(schema, f"{{{XS}}}simpleType", name="limited")
+    node = etree.SubElement(simple, f"{{{XS}}}restriction", base=f"xs:{base}")
+    for name, value in limits.items():
+        etree.SubElement(node, f"{{{XS}}}{name}", value=value)
+    return schema
+
+
+def _is_schema(schema: etree._Element) -> bool:
+    """Whether libxml2 accepts the schema."""
+    try:
+        etree.XMLSchema(schema)
+    except etree.XMLSchemaParseError:
+        return False
+    return True
+
+
+@cache
+def is_contradiction(
+    base: str, least: str, low: str, most: str, high: str
+) -> bool | None:
+    """Whether a lower and an upper limit leave no value, although each of them is right.
+
+    Returns `None` if libxml2 and xmlschema disagree, or if only one of the limits has a time
+    zone. The order of these two is open, but neither program says so.
+    """
+    limits = (low, high)
+    if least == "minLength":
+        # libxml2 does not compare the lengths.
+        is_right = all(re.fullmatch("[0-9]+", it) for it in limits)
+        return is_right and int(low) > int(high)
+    if not all(is_literal(base, it) for it in limits):
+        return False
+    if base in {"date", "dateTime", "time"}:
+        zones = [re.search(r"(Z|[+-]\d{2}:\d{2})$", it) is None for it in limits]
+        if zones[0] != zones[1]:
+            return None
+    # Only the documentation allows a plus sign here, see above.
+    schema = _restriction(base, **{least: low.lstrip("+"), most: high.lstrip("+")})
+    is_wrong = not _is_schema(schema)
+    try:
+        xmlschema.XMLSchema10(etree.tostring(schema).decode())
+        is_other = False
+    except xmlschema.XMLSchemaException:
+        is_other = True
+    return is_wrong if is_wrong == is_other else None
+
+
 @cache
 def is_pattern(text: str) -> bool | None:
     """Whether the text is a regular expression of XML Schema.
 
     Returns `None` if libxml2 and elementpath disagree.
     """
-    schema = etree.Element(f"{{{XS}}}schema", nsmap={"xs": XS})
-    simple = etree.SubElement(schema, f"{{{XS}}}simpleType", name="pattern")
-    restriction = etree.SubElement(simple, f"{{{XS}}}restriction", base="xs:string")
-    etree.SubElement(restriction, f"{{{XS}}}pattern", value=text)
-    is_right, is_other = True, True
-    try:
-        etree.XMLSchema(schema)
-    except etree.XMLSchemaParseError:
-        is_right = False
+    is_right, is_other = _is_schema(_restriction("string", pattern=text)), True
     try:
         re.compile(translate_pattern(text, 0, "1.0", False, False, False))
     except (RegexError, re.error):
@@ -132,12 +180,19 @@ def _is_wrong_name(text: str, *, is_class: bool) -> bool:
 
 def _is_wrong_limit(node: etree._Element) -> bool:
     """Whether the value of a limit does not fit the type of the restriction."""
-    text = node.get("value")
+    text, kind = node.get("value"), _name(node)
     if text is None:
         return True
-    if _name(node) == "pattern":
+    if kind == "pattern":
         return not is_pattern(text)
     base = parent(node).get("base", "").removeprefix("xs:")
+    for least, most in ORDERS:
+        found = parent(node).find(f"{{{XS}}}{least}")
+        low = None if found is None or kind != most else found.get("value")
+        if low is not None and is_contradiction(base, least, low, most, text):
+            return True
+    if kind in LENGTHS:
+        return re.fullmatch("[0-9]+", text) is None
     holder = parent(parent(node))
     if base == "string" and _name(holder) in NAMES:
         return _is_wrong_name(text, is_class=_name(parent(holder)) == "entity")

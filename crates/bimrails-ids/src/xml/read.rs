@@ -1,38 +1,30 @@
 //! Reads IDS XML into the model.
 
-use std::collections::HashMap;
-
 use super::binding::{Binding, Bindings, variant};
 use super::tree::{self, Element};
-use crate::model::{Document, Version};
+use crate::Error;
+use crate::model::Document;
 use crate::rules::Cx;
-use crate::{Error, Notice, NoticeKind};
 
 impl Document {
-    /// Reads an IDS document of any [`Version`].
+    /// Reads an IDS document.
     ///
     /// `data` is the content of a file, or its text. The encoding is that of the byte order
     /// mark, UTF-8 if that fits, or else the one named in the XML declaration.
     ///
-    /// Nothing is required, and elements can be in any order. Values that IDS does not allow
-    /// are kept.
-    ///
-    /// The version is the one in `xsi:schemaLocation`. A file that names none is read as 1.0.
+    /// Nothing is required. Elements can be in any order, and unknown ones are ignored. If an
+    /// element that may occur once is repeated, the first one counts. Values that IDS does not
+    /// allow are kept.
     ///
     /// Errors in the XML are accepted if the content is still clear, e.g. control characters,
     /// which are dropped, or a `&` that is not escaped. Entities that a DOCTYPE defines are
     /// not resolved: `&name;` stays as it is.
     ///
-    /// Returns the document and a notice of the kind [`NoticeKind::Ignored`] for all content
-    /// of the file that is missing in the document, such as the elements of a vendor. There is
-    /// none for comments, processing instructions, a DOCTYPE, text outside of the root element
-    /// and characters that XML forbids.
-    ///
     /// # Errors
     ///
     /// If the file is truncated, is not XML, is not IDS or is nested too deeply, its encoding
-    /// is unknown or wrong, or it names another version, such as the draft 0.9.6.
-    pub fn from_xml(data: impl AsRef<[u8]>) -> Result<(Self, Vec<Notice>), Error> {
+    /// is unknown or wrong, or its `xsi:schemaLocation` names another version than 1.0.
+    pub fn from_xml(data: impl AsRef<[u8]>) -> Result<Self, Error> {
         let root = tree::parse(data.as_ref())?;
         if root.name != "ids" {
             let reason = format!(
@@ -41,64 +33,25 @@ impl Document {
             );
             return Err(Error::new("XML", reason));
         }
-        let version = version(&root)?;
-        let document = Self::read(&root, &Cx::new(version)).unwrap_or_default();
-        let mut ignored = Vec::new();
-        find_ignored(&root, "ids", &mut ignored);
-        Ok((
-            Self {
-                version,
-                ..document
-            },
-            ignored,
-        ))
+        check_version(&root)?;
+        Ok(Self::read(&root, &Cx::default()).unwrap_or_default())
     }
 }
 
-/// The version in the address of the schema, e.g. `1.0` in
-/// `http://standards.buildingsmart.org/IDS/1.0/ids.xsd`. The namespace does not name it.
-fn version(root: &Element) -> Result<Version, Error> {
+/// Refuses other versions. Only the address of the schema names it, e.g.
+/// `http://standards.buildingsmart.org/IDS/1.0/ids.xsd`, because the namespace is always the
+/// same.
+fn check_version(root: &Element) -> Result<(), Error> {
     let mut attributes = root.children.iter();
-    let Some(location) = attributes.find(|it| it.name == "@xsi:schemaLocation") else {
-        return Ok(Version::default());
-    };
-    location.is_read.set(true);
-    let address = location
-        .text()
-        .split_once("standards.buildingsmart.org/IDS/");
+    let location = attributes.find(|it| it.name == "@xsi:schemaLocation");
+    let address = location.and_then(|it| it.text.split_once("standards.buildingsmart.org/IDS/"));
     let number = address.and_then(|(_, rest)| rest.split('/').next());
-    let number = number.filter(|it| it.starts_with(|c: char| c.is_ascii_digit()));
-    number.map_or(Ok(Version::default()), str::parse)
-}
-
-/// Adds a notice for each element, attribute and text in `element` that was not read. `path`
-/// is its own path. The numbers of repeated elements start at 1, as in `XPath`.
-fn find_ignored(element: &Element, path: &str, ignored: &mut Vec<Notice>) {
-    let notice = |path: String| Notice {
-        path,
-        kind: NoticeKind::Ignored,
-        text: "ignored, because it is unknown here, repeated or empty".to_owned(),
-    };
-    if element.has_unread_text() {
-        ignored.push(notice(format!("{path}/text()")));
-    }
-    let mut counts = HashMap::new();
-    for child in &element.children {
-        *counts.entry(&child.name).or_insert(0) += 1;
-    }
-    let mut numbers = HashMap::new();
-    for child in &element.children {
-        let number = numbers.entry(&child.name).or_insert(0);
-        *number += 1;
-        let path = match counts.get(&child.name) {
-            Some(2..) => format!("{path}/{}[{number}]", child.name),
-            _ => format!("{path}/{}", child.name),
-        };
-        if child.is_read.get() {
-            find_ignored(child, &path, ignored);
-        } else {
-            ignored.push(notice(path));
+    match number.filter(|it| it.starts_with(|c: char| c.is_ascii_digit())) {
+        Some(number) if number != tree::VERSION => {
+            let reason = format!("`{number}` is not supported, only `{}`", tree::VERSION);
+            Err(Error::new("version", reason))
         }
+        _ => Ok(()),
     }
 }
 
@@ -141,8 +94,7 @@ impl<T: Read> ReadField for Vec<T> {
     }
 }
 
-/// Reads up to `most` values below `element`, to which `path` leads. Marks what they are read
-/// from.
+/// Reads up to `most` values below `element`, to which `path` leads.
 fn read_values<T: Read>(
     binding: &Binding,
     path: &[&str],
@@ -161,16 +113,9 @@ fn read_values<T: Read>(
     let found = children
         .filter(|it| it.name == *name)
         .take(if is_repeated { most } else { 1 });
-    let values = found.flat_map(|child| {
-        let values = read_values(binding, below, child, cx, most);
-        // An empty list says the same as none. Any other empty element is reported.
-        let is_empty_list = most > 1 && !is_repeated;
-        if is_empty_list || !values.is_empty() {
-            child.is_read.set(true);
-        }
-        values
-    });
-    values.collect()
+    found
+        .flat_map(|child| read_values(binding, below, child, cx, most))
+        .collect()
 }
 
 /// Reads up to `most` values, for which `name` is the last one of the path.
@@ -188,10 +133,8 @@ fn read_last<T: Read>(
         // The attributes are `minOccurs` and `maxOccurs`, whose default in XML Schema is 1.
         let texts = name.split(' ').map(|name| {
             let mut children = holder.children.iter();
-            children.find(|it| it.name == name).map_or("1", |found| {
-                found.is_read.set(true);
-                found.text().trim_ascii()
-            })
+            let found = children.find(|it| it.name == name);
+            found.map_or("1", |found| found.text.trim_ascii())
         });
         let text = texts.collect::<Vec<_>>().join(" ");
         return read_text(text).into_iter().collect();
@@ -200,8 +143,7 @@ fn read_last<T: Read>(
         let Some(found) = children.find(|it| it.name == name) else {
             return Vec::new();
         };
-        found.is_read.set(true);
-        let words = found.text().split_ascii_whitespace();
+        let words = found.text.split_ascii_whitespace();
         return words
             .filter_map(|word| read_text(word.to_owned()))
             .collect();
@@ -211,17 +153,13 @@ fn read_last<T: Read>(
         "*" => variant(variants, it).is_some(),
         name => it.name == name,
     });
-    let values = found.take(most).filter_map(|found| {
-        let value = T::read(found, cx);
-        found.is_read.set(value.is_some());
-        value
-    });
+    let values = found.take(most).filter_map(|found| T::read(found, cx));
     values.collect()
 }
 
 impl Read for String {
     fn read(element: &Element, _: &Cx<'_>) -> Option<Self> {
-        Some(element.text().to_owned())
+        Some(element.text.clone())
     }
 }
 

@@ -25,9 +25,6 @@ pub(crate) struct Container {
 pub(crate) struct Field {
     pub(crate) ident: Option<syn::Ident>,
     pub(crate) ty: syn::Type,
-    /// The field has no place in the XML that an annotation could name. Reading leaves it at
-    /// its default, and it is not searched.
-    pub(crate) skip: Flag,
     /// Elements that lead to the value, e.g. `info`, `requirements/@description` or
     /// `@name`. With `*`, the values are the children, named by their variants. The text of
     /// several attributes, e.g. `@minOccurs @maxOccurs`, is separated by spaces.
@@ -65,8 +62,8 @@ pub(crate) struct Variant {
     format: Option<String>,
     /// Text of a variant of a value list.
     pub(crate) value: Option<String>,
-    /// The text in the file if it is another one, e.g. `0.9.7: IFC4X3 | IFC4X3_ADD2`.
-    texts: Option<String>,
+    /// The text in the file if it is another one, e.g. `1 unbounded`.
+    pub(crate) text: Option<String>,
     /// The variant takes every text that no other variant has.
     pub(crate) other: Flag,
 }
@@ -200,12 +197,5 @@ impl Variant {
             variants: || &[],
         };
         Ok(Entry { member, binding })
-    }
-
-    /// The texts in the file of a variant of a value list, with their conditions.
-    pub(crate) fn texts(&self) -> syn::Result<TokenStream> {
-        let texts = self.texts.as_ref().or(self.value.as_ref());
-        let texts = valued(texts.map(String::as_str), &[], |text| Ok(quote!(#text)));
-        texts.map_err(|e| Error::new(self.ident.span(), e))
     }
 }

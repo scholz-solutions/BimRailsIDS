@@ -94,6 +94,7 @@ A file can be valid by the schema and still be wrong. The sources of these rules
 | The limits of a restriction fit its `base`, as in the [table above](#values). | G |
 | The values of a restriction are written as its `base` demands, e.g. `true` and not `TRUE`. | G |
 | Patterns are regular expressions of XML Schema. | M |
+| The lower limit of a restriction is not above the upper one, e.g. no minimum of 5 with a maximum of 1. | [XML Schema](https://www.w3.org/TR/xmlschema-2/#rf-minInclusive) |
 | Identifiers are not repeated in a file. The file is still valid. | M |
 
 `notices` does not check these, because they need knowledge of IFC:
@@ -129,7 +130,7 @@ sets rules for programs that write IDS files:
 | --- | --- | --- |
 | Read and write only valid files. Tell the user about every repair. | `notices` says whether the document is valid. | Show the notices, and do not pass on a file that has any except `repeated`. |
 | No extensions of your own. | It writes nothing that IDS does not have. | Store additional data elsewhere. |
-| No loss of data. | `from_xml` returns what it ignored. | Show it before you replace a file. |
+| No loss of data. | It keeps all content that IDS has, and drops [the rest](../guide.md#what-gets-lost). | Keep the original file if it may contain more. |
 | Keep the order of the schema. | `to_xml` does this. | |
 
 The library repairs some errors without a notice, such as a wrong order of the elements or characters that

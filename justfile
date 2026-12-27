@@ -35,7 +35,7 @@ test:
 fuzz examples="1000" *args:
     uv run pytest bindings/python --examples {{ examples }} {{ args }}
 
-# Tell how the requirements for the model of a house come together, and check the files
+# Write and check the IDS files for the models of a family house
 example:
     uv run python examples/family_house
 

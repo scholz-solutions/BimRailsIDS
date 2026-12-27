@@ -9,7 +9,7 @@ from hypothesis import assume, given, note
 from hypothesis import strategies as st
 from ids_documents import documents
 from ids_drafts import in_order
-from ids_schemas import IDS, VERSIONS, XS, Schemas, Version, each_version
+from ids_schema import IDS, XS, Schema
 from ids_xml import (
     RESTRICTION,
     SCHEMA_LOCATION,
@@ -17,29 +17,25 @@ from ids_xml import (
     has_text,
     location,
     parse,
-    places,
 )
 from lxml import etree
 
 XML = "http://www.w3.org/XML/1998/namespace"
 
 
-def _written(document: Document, schemas: Schemas) -> bytes:
+def _written(document: Document, schema: Schema) -> bytes:
     """The file of a valid document, after the checks that do not need its source."""
     xml = document.to_xml()
     assert xml == etree.tostring(etree.fromstring(xml), method="c14n")
-    assert etree.fromstring(xml).get(SCHEMA_LOCATION) == location(document.version)
-    assert schemas.load(document.version).errors(xml) == {}
-    assert Document.from_xml(xml) == (document, ())
+    assert etree.fromstring(xml).get(SCHEMA_LOCATION) == location("1.0")
+    assert schema.errors(xml) == {}
+    assert Document.from_xml(xml) == document
     return xml
 
 
-@each_version
 @given(data=st.data())
-def test_nothing_in_a_file_is_lost(
-    schemas: Schemas, version: Version, data: st.DataObject
-):
-    source = data.draw(documents(schemas, version))
+def test_nothing_in_a_file_is_lost(schema: Schema, data: st.DataObject):
+    source = data.draw(documents(schema))
     # Programs write a file with or without line breaks and in several encodings.
     encoding = data.draw(
         st.sampled_from(["utf-8", "utf-8-sig", "utf-16", "iso-8859-1"])
@@ -60,11 +56,9 @@ def test_nothing_in_a_file_is_lost(
     is_other = xml.isascii() or "\ufffd" in xml.decode("utf-8", "replace")
     assume(encoding != "iso-8859-1" or is_other)
     note(xml)
-    assert schemas.load(version).errors(xml) == {}
-    document, ignored = Document.from_xml(xml)
-    assert ignored == ()
-    assert document.version == version
-    assert content(parse(_written(document, schemas))) == content(source)
+    assert schema.errors(xml) == {}
+    document = Document.from_xml(xml)
+    assert content(parse(_written(document, schema))) == content(source)
 
 
 # Elements that a specification can have several of, so that another one is not unknown.
@@ -80,10 +74,8 @@ def _is_single(node: etree._Element) -> bool:
     return above is not None and above.tag not in LISTS and node.tag not in LISTS
 
 
-def _add_unknown(
-    data: st.DataObject, node: etree._Element
-) -> tuple[etree._Element, str]:
-    """Adds something to the element that IDS does not have there, and returns its place."""
+def _add_unknown(data: st.DataObject, node: etree._Element) -> None:
+    """Adds something to the element that IDS does not have there."""
     kinds = ["element", "attribute"]
     kinds += [] if has_text(node) else ["text"]
     kinds += ["second"] if _is_single(node) else []
@@ -100,7 +92,6 @@ def _add_unknown(
             names = ["{urn:vendor}id", "id", f"{{{XML}}}lang", f"{{{IDS}}}name"]
             name = data.draw(st.sampled_from(names))
             node.set(name, "7")
-            return node, name
         case "text":
             texts = [node, *node]
             chosen = data.draw(st.sampled_from(texts))
@@ -108,46 +99,32 @@ def _add_unknown(
                 node.text = "stray"
             else:
                 chosen.tail = "stray"
-            return node, ""
         case "second":
             new = copy.deepcopy(node)
             new.tail = None
             node.addnext(new)
         case _:
             name = data.draw(st.sampled_from(UNSUPPORTED))
-            new = etree.SubElement(node, f"{{{XS}}}{name}", value="2")
-    return new, ""
+            etree.SubElement(node, f"{{{XS}}}{name}", value="2")
 
 
-@each_version
 @given(data=st.data())
-def test_unknown_content_is_reported_and_does_no_harm(
-    schemas: Schemas, version: Version, data: st.DataObject
-):
-    source = data.draw(documents(schemas, version))
-    known, _ = Document.from_xml(etree.tostring(source))
+def test_unknown_content_does_no_harm(schema: Schema, data: st.DataObject):
+    source = data.draw(documents(schema))
+    known = Document.from_xml(etree.tostring(source))
     nodes = data.draw(
         st.lists(st.sampled_from([*source.iter()]), min_size=1, max_size=5, unique=True)
     )
-    # From the last one to the first, so that no copy contains something unknown.
-    order = {node: number for number, node in enumerate(source.iter())}
-    added = [
-        _add_unknown(data, node) for node in sorted(nodes, key=order.__getitem__)[::-1]
-    ]
+    for node in nodes:
+        _add_unknown(data, node)
     xml = etree.tostring(source)
     note(xml)
-    document, ignored = Document.from_xml(xml)
-    assert document == known
-    assert {it.kind for it in ignored} == {"ignored"}
-    found = [places(source, it.path) for it in ignored]
-    assert all(len(it) == 1 for it in found)
-    assert {place for it in found for place in it} == set(added)
-    assert len(found) == len(added)
+    assert Document.from_xml(xml) == known
 
 
 @given(data=st.data())
-def test_small_errors_in_the_xml_are_accepted(schemas: Schemas, data: st.DataObject):
-    source = data.draw(documents(schemas, data.draw(st.sampled_from([*VERSIONS]))))
+def test_small_errors_in_the_xml_are_accepted(schema: Schema, data: st.DataObject):
+    source = data.draw(documents(schema))
     xml = etree.tostring(source, method="c14n").decode()
     # Programs may write the parts of an element in another order.
     for node in source.iter():
@@ -166,15 +143,14 @@ def test_small_errors_in_the_xml_are_accepted(schemas: Schemas, data: st.DataObj
 
 
 @given(data=st.data())
-def test_a_damaged_file_does_no_harm(schemas: Schemas, data: st.DataObject):
-    version = data.draw(st.sampled_from([*VERSIONS]))
-    source = data.draw(documents(schemas, version))
-    other = data.draw(st.sampled_from(["0.9.6", "0.9", "1.1", "2.0", "1.0.0"]))
+def test_a_damaged_file_does_no_harm(schema: Schema, data: st.DataObject):
+    source = data.draw(documents(schema))
+    other = data.draw(st.sampled_from(["0.9.6", "0.9.7", "1.1", "2.0", "1.0.0"]))
     source.set(SCHEMA_LOCATION, location(other))
     with pytest.raises(Error, match=f"^version: `{re.escape(other)}`"):
         Document.from_xml(etree.tostring(source))
 
-    source.set(SCHEMA_LOCATION, location(version))
+    source.set(SCHEMA_LOCATION, location("1.0"))
     encoding = data.draw(st.sampled_from(["utf-8", "utf-16"]))
     xml = etree.tostring(source, encoding=encoding)
     start = data.draw(st.integers(0, len(xml) - 1))
@@ -188,8 +164,8 @@ def test_a_damaged_file_does_no_harm(schemas: Schemas, data: st.DataObject):
     damaged = xml[:start] + new + xml[end:]
     note(damaged)
     try:
-        document, _ = Document.from_xml(damaged)
+        document = Document.from_xml(damaged)
         written = document.to_xml()
     except Error:
         return
-    assert Document.from_xml(written) == (in_order(document), ())
+    assert Document.from_xml(written) == in_order(document)
