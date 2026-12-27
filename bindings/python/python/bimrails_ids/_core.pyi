@@ -115,21 +115,21 @@ class Document:
     def __getnewargs_ex__(self, /) -> tuple[tuple[()], dict]: ...
     def __hash__(self, /) -> int: ...
     def __ne__(self, value: object, /) -> bool: ...
-    def __new__(cls, /, *, version: Literal["0.9.7", "1.0"] = ..., info: Info = ..., specifications: Sequence[Specification] = ...) -> Document: ...
-    def __replace__(self, /, *, version: Literal["0.9.7", "1.0"] = ..., info: Info = ..., specifications: Sequence[Specification] = ...) -> Document:
+    def __new__(cls, /, *, info: Info = ..., specifications: Sequence[Specification] = ...) -> Document: ...
+    def __replace__(self, /, *, info: Info = ..., specifications: Sequence[Specification] = ...) -> Document:
         """
         Returns a copy with changed fields, as `copy.replace` does.
         """
     def __repr__(self, /) -> str: ...
     @staticmethod
-    def from_xml(data: bytes | bytearray) -> tuple[Document, tuple[Notice, ...]]:
+    def from_xml(data: bytes | bytearray) -> Document:
         """
-        Reads an IDS document of any version.
+        Reads an IDS document.
 
-        Nothing is required, and elements can be in any order. Values that IDS does not allow
-        are kept.
-
-        The version is the one in `xsi:schemaLocation`. A file that names none is read as 1.0.
+        Nothing is required. Elements can be in any order, and unknown ones, such as those of a
+        vendor, are ignored. They are missing when the document is written again. If an element
+        that may occur once is repeated, the first one counts. Values that IDS does not allow are
+        kept.
 
         Errors in the XML are accepted if the content is still clear, e.g. control characters,
         which are dropped, or a `&` that is not escaped. Entities that a DOCTYPE defines are
@@ -138,16 +138,10 @@ class Document:
         Args:
             data: The bytes of the file, which say themselves which encoding they have.
 
-        Returns:
-            The document, and a notice of the kind `ignored` for all content of the file that is
-            missing in it, such as the elements of a vendor. There is none for comments,
-            processing instructions, a DOCTYPE, text outside of the root element and characters
-            that XML forbids.
-
         Raises:
             Error: The file is truncated, is not XML, is not IDS or is nested too deeply, its
-                encoding is unknown or wrong, or it names another version, such as the draft
-                0.9.6.
+                encoding is unknown or wrong, or its `xsi:schemaLocation` names another version
+                than 1.0.
         """
     @property
     def info(self, /) -> Info:
@@ -159,8 +153,7 @@ class Document:
         Returns what is missing or wrong in the document, in its order.
 
         If there are none, or only those of the kind `repeated`, the file from `to_xml` is valid
-        by the schema of IDS, if each `uri` is an address, which the library does not check. It
-        also follows the rules that only the documentation of IDS has,
+        by the schema of IDS. It also follows the rules that only the documentation of IDS has,
         as far as they can be checked without knowledge of IFC. A document with notices can
         still be edited and written, for example as a draft.
 
@@ -175,8 +168,8 @@ class Document:
         """
     def to_xml(self, /) -> bytes:
         """
-        Writes the document as IDS XML in its version, following Canonical XML 1.0, which is
-        always in UTF-8.
+        Writes the document as IDS XML, following Canonical XML 1.0, which is always in
+        UTF-8.
 
         A document can be saved while it is still incomplete, and `from_xml` reads all of it
         again. `notices` says what is missing or wrong. A text that means a known value in the
@@ -188,11 +181,6 @@ class Document:
             Error: XML cannot represent the content. This is the case for control characters,
                 for an IFC version that is empty or contains a space, and for a usage outside of
                 IDS that is not two words.
-        """
-    @property
-    def version(self, /) -> Literal["0.9.7", "1.0"]:
-        """
-        Version of the IDS standard. To convert a document, set another one.
         """
 
 @final
@@ -388,8 +376,7 @@ class Info:
     @property
     def version(self, /) -> str | None:
         """
-        Version of the document, as its author counts it. That of the standard is
-        `Document.version`.
+        Version of the document, as its author counts it.
         """
 
 @final
@@ -442,8 +429,7 @@ class Notice:
     """
     Something in a document that a person should look at.
 
-    `Document.from_xml` says with it what it left out, and `Document.notices` what is missing
-    or wrong.
+    `Document.notices` says with it what is missing or wrong.
     """
     def __copy__(self, /) -> Notice: ...
     def __deepcopy__(self, /, _memo: Any) -> Notice: ...
@@ -451,11 +437,11 @@ class Notice:
     def __getnewargs_ex__(self, /) -> tuple[tuple[()], dict]: ...
     def __hash__(self, /) -> int: ...
     def __ne__(self, value: object, /) -> bool: ...
-    def __new__(cls, /, *, path: str, kind: Literal["missing", "malformed", "not allowed", "repeated", "ignored"], text: str) -> Notice: ...
+    def __new__(cls, /, *, path: str, kind: Literal["missing", "malformed", "not allowed", "repeated"], text: str) -> Notice: ...
     def __repr__(self, /) -> str: ...
     def __str__(self, /) -> str: ...
     @property
-    def kind(self, /) -> Literal["missing", "malformed", "not allowed", "repeated", "ignored"]:
+    def kind(self, /) -> Literal["missing", "malformed", "not allowed", "repeated"]:
         """
         What it is about.
 
@@ -464,14 +450,12 @@ class Notice:
         - `not allowed`: IDS does not allow the value here
         - `repeated`: another part has the same identifier. The file is valid, but programs may
           confuse them.
-        - `ignored`: the file contains something that is missing in the document, because it is
-          unknown at this place, repeated or empty. Only `Document.from_xml` returns this kind.
         """
     @property
     def path(self, /) -> str:
         """
         The path of the field, e.g. `specifications[0].requirements[1].data_type`. Indices
-        start at 0. For the kind `ignored` it is the path in the file, e.g. `ids/info/license`.
+        start at 0.
         """
     @property
     def text(self, /) -> str:
@@ -722,7 +706,7 @@ class Specification:
 
         - `IFC2X3`: IFC 2x3.
         - `IFC4`: IFC 4.
-        - `IFC4X3_ADD2`: IFC 4.3, which IDS 0.9.7 calls `IFC4X3`.
+        - `IFC4X3_ADD2`: IFC 4.3.
         """
     @property
     def instructions(self, /) -> str | None:

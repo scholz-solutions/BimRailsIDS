@@ -45,7 +45,7 @@ pub trait Named: Copy + 'static {
     const NAMES: pyo3::inspect::PyStaticExpr;
 }
 
-/// Implements [`Named`] and [`Bridge`] for an enum with these variants.
+/// Implements [`Named`] for an enum with these variants.
 macro_rules! named {
     ($type:ident: $($variant:ident)*) => {
         impl crate::bridge::Named for $type {
@@ -62,18 +62,6 @@ macro_rules! named {
                     value: pyo3::inspect::PyStaticConstant::Str($type::$variant.name()),
                 }),*
             );
-        }
-
-        impl Bridge for $type {
-            type Object = Name<Self>;
-
-            fn to_python(self) -> Name<Self> {
-                Name(self)
-            }
-
-            fn from_python(value: Name<Self>) -> PyResult<Self> {
-                Ok(value.0)
-            }
         }
     };
 }

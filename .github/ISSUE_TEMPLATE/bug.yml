@@ -15,7 +15,7 @@ body:
 
         **IDS files can be confidential.** Please replace names, email addresses and texts first. To attach a file, put it into a ZIP archive. If you cannot share any of it, describe what is special about the file.
       placeholder: |
-        document, ignored = ids.Document.from_xml(Path("walls.ids").read_bytes())
+        document = ids.Document.from_xml(Path("walls.ids").read_bytes())
         print(document.notices())
 
         <ids:material cardinality="optional"/>

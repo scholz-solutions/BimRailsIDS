@@ -22,6 +22,23 @@ UK BIM Framework. Where IDS fits in is our reading:
 `milestone` applies to a whole file. If a client wants different information at each milestone, one file per
 milestone therefore suggests itself.
 
+## What the files are used for
+
+An IDS file is mostly a list of what a model must at least contain. It can also work like a mask that
+keeps things out:
+
+| Use | Example | In IDS |
+| --- | --- | --- |
+| minimum content | There is [at least one fire door](https://helpcenter.bimcollab.com/articles/327351). | a required specification |
+| minimum information | External load-bearing walls [have a fire rating](https://github.com/buildingSMART/IDS/blob/development/Documentation/UserManual/specifications.md). | requirements |
+| excluded content | There are [no objects without a class](https://helpcenter.bimcollab.com/articles/327351) (`IFCBUILDINGELEMENTPROXY`). | a prohibited specification |
+| division of work | The structural model has no doors, because they are in the model of the architect. | one file for each model, with a prohibited specification for the classes of the others |
+
+The last use is our reading. The German federal building authorities divide a building into
+[models of the disciplines](https://bundesbau.de/fileadmin/user_upload/BIM_Roadmap/bbau_ah_modellierungsvorgaben_231107_zh.pdf)
+(PDF, table 2), but do not mention IDS there. IDS has no rule for "only these classes", so a file has to list
+the classes that are not allowed. The [example](../../examples/family_house/README.md) shows this.
+
 ## Related documents and standards
 
 | Name | What it is | Relation to IDS |

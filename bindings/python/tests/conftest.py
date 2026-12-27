@@ -2,7 +2,7 @@
 
 import pytest
 from hypothesis import HealthCheck, settings
-from ids_schemas import Schemas, download_schemas
+from ids_schema import Schema, download_schema, load_schema
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -10,7 +10,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         "--examples",
         type=int,
         default=100,
-        help="generated documents per test and version (default: 100)",
+        help="generated documents per test (default: 100)",
     )
 
 
@@ -32,9 +32,9 @@ def pytest_configure(config: pytest.Config) -> None:
 def pytest_sessionstart(session: pytest.Session) -> None:
     # The tests run in several processes. This one starts the others.
     if not hasattr(session.config, "workerinput"):
-        download_schemas(session.config.cache.mkdir("ids-schemas"))
+        download_schema(session.config.cache.mkdir("ids-schema"))
 
 
 @pytest.fixture(scope="session")
-def schemas(pytestconfig: pytest.Config) -> Schemas:
-    return Schemas(pytestconfig.cache.mkdir("ids-schemas"))
+def schema(pytestconfig: pytest.Config) -> Schema:
+    return load_schema(pytestconfig.cache.mkdir("ids-schema"))

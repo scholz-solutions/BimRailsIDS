@@ -6,17 +6,17 @@ use pyo3::prelude::*;
 use pyo3::pybacked::PyBackedBytes;
 use pyo3::types::{PyBytes, PyDict};
 
-use crate::bridge::{Bridge, Name, Tuple, error, fields, repr};
+use crate::bridge::{Name, Tuple, error, fields, repr};
 use crate::model::PyDocument;
 
 #[pymethods]
 impl PyDocument {
-    /// Reads an IDS document of any version.
+    /// Reads an IDS document.
     ///
-    /// Nothing is required, and elements can be in any order. Values that IDS does not allow
-    /// are kept.
-    ///
-    /// The version is the one in `xsi:schemaLocation`. A file that names none is read as 1.0.
+    /// Nothing is required. Elements can be in any order, and unknown ones, such as those of a
+    /// vendor, are ignored. They are missing when the document is written again. If an element
+    /// that may occur once is repeated, the first one counts. Values that IDS does not allow are
+    /// kept.
     ///
     /// Errors in the XML are accepted if the content is still clear, e.g. control characters,
     /// which are dropped, or a `&` that is not escaped. Entities that a DOCTYPE defines are
@@ -25,25 +25,18 @@ impl PyDocument {
     /// Args:
     ///     data: The bytes of the file, which say themselves which encoding they have.
     ///
-    /// Returns:
-    ///     The document, and a notice of the kind `ignored` for all content of the file that is
-    ///     missing in it, such as the elements of a vendor. There is none for comments,
-    ///     processing instructions, a DOCTYPE, text outside of the root element and characters
-    ///     that XML forbids.
-    ///
     /// Raises:
     ///     Error: The file is truncated, is not XML, is not IDS or is nested too deeply, its
-    ///         encoding is unknown or wrong, or it names another version, such as the draft
-    ///         0.9.6.
+    ///         encoding is unknown or wrong, or its `xsi:schemaLocation` names another version
+    ///         than 1.0.
     #[staticmethod]
-    fn from_xml(py: Python<'_>, data: PyBackedBytes) -> PyResult<(Self, Tuple<PyNotice>)> {
-        let result = py.detach(|| Document::from_xml(data));
-        let (document, ignored) = result.map_err(error)?;
-        Ok((document.to_python(), PyNotice::all(ignored)))
+    fn from_xml(py: Python<'_>, data: PyBackedBytes) -> PyResult<Self> {
+        let document = py.detach(|| Document::from_xml(data));
+        document.map(Self).map_err(error)
     }
 
-    /// Writes the document as IDS XML in its version, following Canonical XML 1.0, which is
-    /// always in UTF-8.
+    /// Writes the document as IDS XML, following Canonical XML 1.0, which is always in
+    /// UTF-8.
     ///
     /// A document can be saved while it is still incomplete, and `from_xml` reads all of it
     /// again. `notices` says what is missing or wrong. A text that means a known value in the
@@ -63,8 +56,7 @@ impl PyDocument {
     /// Returns what is missing or wrong in the document, in its order.
     ///
     /// If there are none, or only those of the kind `repeated`, the file from `to_xml` is valid
-    /// by the schema of IDS, if each `uri` is an address, which the library does not check. It
-    /// also follows the rules that only the documentation of IDS has,
+    /// by the schema of IDS. It also follows the rules that only the documentation of IDS has,
     /// as far as they can be checked without knowledge of IFC. A document with notices can
     /// still be edited and written, for example as a draft.
     ///
@@ -72,26 +64,20 @@ impl PyDocument {
     /// types exist in IFC, and whether a value fits the data type of its property. The
     /// IDS-Audit-tool of buildingSMART does this for a file.
     fn notices(&self, py: Python<'_>) -> Tuple<PyNotice> {
-        PyNotice::all(py.detach(|| self.0.notices()))
+        let notices = py.detach(|| self.0.notices());
+        Tuple(notices.into_iter().map(PyNotice).collect())
     }
 }
 
 /// Something in a document that a person should look at.
 ///
-/// `Document.from_xml` says with it what it left out, and `Document.notices` what is missing
-/// or wrong.
+/// `Document.notices` says with it what is missing or wrong.
 #[pyclass(frozen, eq, hash, name = "Notice", module = "bimrails_ids")]
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct PyNotice(Notice);
 
 /// The fields of a notice.
 const FIELDS: [&str; 3] = ["path", "kind", "text"];
-
-impl PyNotice {
-    fn all(notices: Vec<Notice>) -> Tuple<Self> {
-        Tuple(notices.into_iter().map(Self).collect())
-    }
-}
 
 #[pymethods]
 impl PyNotice {
@@ -107,7 +93,7 @@ impl PyNotice {
     }
 
     /// The path of the field, e.g. `specifications[0].requirements[1].data_type`. Indices
-    /// start at 0. For the kind `ignored` it is the path in the file, e.g. `ids/info/license`.
+    /// start at 0.
     #[getter]
     fn path(&self) -> &str {
         &self.0.path
@@ -120,8 +106,6 @@ impl PyNotice {
     /// - `not allowed`: IDS does not allow the value here
     /// - `repeated`: another part has the same identifier. The file is valid, but programs may
     ///   confuse them.
-    /// - `ignored`: the file contains something that is missing in the document, because it is
-    ///   unknown at this place, repeated or empty. Only `Document.from_xml` returns this kind.
     #[getter]
     fn kind(&self) -> Name<NoticeKind> {
         Name(self.0.kind)

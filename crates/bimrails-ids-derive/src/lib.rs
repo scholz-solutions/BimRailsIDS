@@ -1,8 +1,7 @@
 //! `#[derive(Ids)]`, which connects a type of the model with the XML of IDS through its
 //! `#[ids(...)]` annotations.
 //!
-//! The derive turns the annotations into two static tables, which the library interprets
-//! for the version of a document:
+//! The derive turns the annotations into two static tables, which the library interprets:
 //!
 //! - `crate::rules::Member` holds what the annotations say about the meaning. Together
 //!   with `crate::node` it gives access to the values of the model.
@@ -100,8 +99,6 @@ fn read_and_write(name: &Ident, read: &TokenStream, write: &TokenStream) -> Toke
 }
 
 fn structure(name: &Ident, fields: &[Field]) -> Result<TokenStream> {
-    let (skipped, fields): (Vec<_>, Vec<_>) = fields.iter().partition(|f| f.skip.is_present());
-    let skipped = skipped.iter().map(|f| &f.ident);
     let idents: Vec<_> = fields.iter().filter_map(|f| f.ident.as_ref()).collect();
     let names: Vec<String> = idents.iter().map(ToString::to_string).collect();
     let entries = fields.iter().map(|f| f.entry(&names));
@@ -115,7 +112,6 @@ fn structure(name: &Ident, fields: &[Field]) -> Result<TokenStream> {
                 #(#idents: crate::xml::read::ReadField::read_field(
                     &#bindings[#index], element, cx,
                 ),)*
-                #(#skipped: Default::default(),)*
             })
         },
         &quote! {
@@ -213,7 +209,7 @@ fn value_list(name: &Ident, variants: &[Variant]) -> Result<TokenStream> {
             Some(value) => {
                 idents.push(ident);
                 values.push(value);
-                texts.push(variant.texts()?);
+                texts.push(variant.text.as_ref().unwrap_or(value));
             }
             None if variant.other.is_present() => other = Some(ident),
             None => {
@@ -230,16 +226,15 @@ fn value_list(name: &Ident, variants: &[Variant]) -> Result<TokenStream> {
     let xml = read_and_write(
         name,
         &quote! {
-            let text = element.text();
-            let texts: &[(crate::rules::Valued<&'static str>, Self)] =
-                &[#((#texts, Self::#idents)),*];
-            let known = texts.iter().find(|(own, _)| crate::rules::value(own, cx) == Some(text));
-            Some(known.map_or_else(|| Self::from(text), |(_, value)| value.clone()))
+            Some(match element.text.as_str() {
+                #(#texts => Self::#idents,)*
+                text => Self::from(text),
+            })
         },
         &quote! {
             // Rust can also create a known value as `Other`.
             element.text = match &Self::from(self.as_str()) {
-                #(Self::#idents => crate::rules::value(#texts, cx).unwrap_or_default(),)*
+                #(Self::#idents => #texts,)*
                 Self::#other(text) => text,
             }
             .to_owned();

@@ -9,7 +9,7 @@ body:
       description: |
         The task in your work, and where the library does not help with it yet. This issue will be public, so please leave out confidential data.
 
-        The library does not check IFC models, and it only supports a version of IDS after buildingSMART has published its schema.
+        The library does not check IFC models, and it only supports final versions of IDS.
       placeholder: I get requirements from several clients and want to see which properties they have in common.
     validations:
       required: true
