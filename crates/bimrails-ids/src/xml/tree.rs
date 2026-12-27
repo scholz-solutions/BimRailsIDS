@@ -1,7 +1,6 @@
 //! XML as a tree of elements: parsing it, and writing it as Canonical XML 1.0.
 
 use std::borrow::Cow;
-use std::cell::Cell;
 use std::error::Error as _;
 
 use quick_xml::NsReader;
@@ -19,6 +18,10 @@ const MAX_DEPTH: usize = 64;
 
 /// The namespace of IDS, which is the same in all versions.
 pub(crate) const IDS: &str = "http://standards.buildingsmart.org/IDS";
+
+/// The version of IDS that the library reads and writes. It is part of the address of the
+/// schema.
+pub(crate) const VERSION: &str = "1.0";
 
 /// The namespaces with the prefixes that they have in the names of this module.
 const NAMESPACES: [(&str, &str); 3] = [
@@ -39,10 +42,6 @@ pub(crate) struct Element {
     pub(crate) text: String,
     /// Attributes and child elements.
     pub(crate) children: Vec<Element>,
-    /// Whether the model contains the element.
-    pub(crate) is_read: Cell<bool>,
-    /// Whether the model contains its text.
-    is_text_read: Cell<bool>,
 }
 
 impl Element {
@@ -63,17 +62,6 @@ impl Element {
 
     fn is_attribute(&self) -> bool {
         self.name.starts_with('@')
-    }
-
-    /// The text, which then counts as read.
-    pub(crate) fn text(&self) -> &str {
-        self.is_text_read.set(true);
-        &self.text
-    }
-
-    /// Whether there is text besides white space that was not read.
-    pub(crate) fn has_unread_text(&self) -> bool {
-        !self.is_text_read.get() && !self.text.trim_ascii().is_empty()
     }
 
     /// Follows `names` downwards and returns the last element. On each level, the first child

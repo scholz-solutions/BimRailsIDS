@@ -151,12 +151,12 @@ jobs:
           extra-args: --all-files stubs ty
           cache: false
 
-      # The tests download the official schemas of buildingSMART.
+      # The tests download the official schema of buildingSMART.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: schemas
         with:
-          path: bindings/python/.pytest_cache/d/ids-schemas
-          key: ids-schemas-${{ hashFiles('bindings/python/tests/ids_schemas.py') }}
+          path: bindings/python/.pytest_cache/d/ids-schema
+          key: ids-schema-${{ hashFiles('bindings/python/tests/ids_schema.py') }}
 
       # The merge queue has already tested the commit that is pushed to main. That run
       # only fills the caches, which all others can read only from main.

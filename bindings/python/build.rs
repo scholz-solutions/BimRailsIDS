@@ -6,7 +6,6 @@
 //! | struct | immutable class with keyword arguments and `__replace__` |
 //! | enum with content | class with a subclass for each variant |
 //! | value list | `str`; the documentation of a field names the texts of its list |
-//! | value list with a function `name` | `Literal` with the names |
 //!
 //! It also generates the module with all classes, and `functions`, which selects the type of
 //! the model that belongs to a class.
@@ -275,9 +274,6 @@ fn default(ty: &Type) -> TokenStream {
 /// Converts a value list, which is a `str` in Python and has no class.
 fn value_list(item: &ItemEnum) -> TokenStream {
     let name = &item.ident;
-    if has_names(item) {
-        return names_of(item);
-    }
     quote! {
         impl Bridge for #name {
             type Object = String;
@@ -293,16 +289,11 @@ fn value_list(item: &ItemEnum) -> TokenStream {
     }
 }
 
-/// Converts a value list with names of its own.
+/// Converts the kinds of a notice, whose names are a `Literal` in Python.
 fn names_of(item: &ItemEnum) -> TokenStream {
     let name = &item.ident;
     let variants = item.variants.iter().map(|variant| &variant.ident);
     quote!(named!(#name: #(#variants)*);)
-}
-
-/// Whether the values have only names, and no other text is possible.
-fn has_names(item: &ItemEnum) -> bool {
-    item.variants.iter().all(|it| it.fields.is_empty())
 }
 
 /// Generates a class for a choice, with a subclass for each variant. The content of a
@@ -427,11 +418,8 @@ fn is_choice(item: &ItemEnum) -> bool {
     variants.any(|variant| option(&variant.attrs, "path").is_some())
 }
 
-/// The texts of a value list. A choice has none, and names are part of the type.
+/// The texts of a value list. A choice has none.
 fn texts(item: &ItemEnum) -> Vec<(String, String)> {
-    if has_names(item) {
-        return Vec::new();
-    }
     let variants = item.variants.iter();
     let texts = variants.filter_map(|variant| {
         let text = option(&variant.attrs, "value")?;

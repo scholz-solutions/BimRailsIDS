@@ -1,67 +1,64 @@
-# The requirements of Max Mustermann
+# The house of Max Mustermann
 
-Max wants to renovate his family house, and an architect will draw a model of it in IFC. This
-example shows how the requirements for that model come together: Max writes his own, others add
-theirs, and the modellers get a single IDS file.
+The family house of Max Mustermann has four IFC models: architecture, structure, heating with plumbing and
+ventilation, and electricity. There is one IDS file for each. Like a mask, it says what the model must contain,
+what it must not contain, and which information its objects need.
 
 ```bash
 just example
 ```
 
-This needs the [setup](../../CONTRIBUTING.md#setup) of the repository. The program prints the story and
-writes the files to `output/`, after it has deleted the old ones. It is also an integration test:
-[`check.py`](check.py) stops with an error if a file is not valid by the official schema, if it does not
-contain the right specifications, or if a type of the model was not used. It downloads the schemas from
-buildingsmart.org, so it needs the internet.
+This needs the [setup](../../CONTRIBUTING.md#setup) of the repository. [`house.py`](house.py) contains the
+rules, and [`__main__.py`](__main__.py) writes them to `output/`. The program stops with an error if a file is
+not valid by the official schema, if its content changes when it is read, or if a type of the library was not
+used. It downloads the schema from buildingsmart.org, so it needs the internet.
 
-People and requirements are made up. The names of the classes, property sets and properties are
-those of IFC 4.3.
+The rules are made up. The names of the classes, property sets and properties are those of IFC4.
 
-## The parties
+## What belongs in which model
 
-| Party | Role | Code |
+The structural engineer uses other objects than the architect or the electrician. An object that is in two models is
+counted twice. The division follows the
+[example of the German federal building authorities](https://bundesbau.de/fileadmin/user_upload/BIM_Roadmap/bbau_ah_modellierungsvorgaben_231107_zh.pdf)
+(PDF, table 2):
+
+| File | May contain | Must contain |
 | --- | --- | --- |
-| Max | client (Bauherr): says what he needs the model for | [`client_max.py`](client_max.py) |
-| Linden | architect: collects the requirements of all parties | [`architect_linden.py`](architect_linden.py) |
-| Brise | plans the ventilation, with an old program that writes IDS 0.9.7 | [`ventilation_brise.ids`](ventilation_brise.ids) |
+| `architecture.ids` | walls, slabs, roof, stairs, doors, windows, coverings, furniture, rooms | rooms, walls and windows |
+| `structure.ids` | load-bearing walls, slabs, beams, columns, foundations | load-bearing walls and foundations |
+| `hvac.ids` | pipes, ducts, air terminals, radiators, sanitary objects, equipment | pipes or ducts |
+| `electrical.ids` | cable trays, distribution boards, lights, outlets, switches, sensors, solar panels | outlets and smoke detectors |
 
-## The story
+IDS cannot say "only these classes". It can only prohibit classes. That is why `house.py` has one list
+for all models, and each file prohibits the classes that are only in the other lists. If a class moves to
+another list, all four files change with it. A class that is in no list is not prohibited.
 
-[`__main__.py`](__main__.py) lists the steps in their order. The docstring of a step says what happens,
-and the program prints it. Every step reads the files again, so it knows only what is in them.
+Objects without a class (`IFCBUILDINGELEMENTPROXY`) are prohibited, because nobody can filter or count them.
+In the models for pipes and cables, there is one exception: such objects ask for openings in walls and slabs, with the
+type `PROVISIONFORVOID`. This is
+[common in Germany](https://www.bayika.de/bayika-wAssets/docs/aktuelles/2022/2022-07-27_Guideline-Modellbasierte-Schlitz-und-Durchbruchsplanung-in-der-openBIM-Methode_V09.pdf)
+(PDF).
 
-| Step | File | What it shows |
-| --- | --- | --- |
-| `write_requirements` | `01-requirements.ids` | create a document from scratch, with all kinds of facets |
-| `split_by_milestone` | `02-requirements-design.ids`, `03-requirements-handover.ids` | make smaller documents from a large one |
-| `repair_ventilation` | `04-ventilation.ids` | find mistakes with `notices`, correct them with `edit`, convert the file to 1.0 |
-| `merge` | `05-design.ids` | join documents and keep the identifiers unique |
-| `list_properties` | – | search a document with `find_all` |
-| `convert_for_brise` | `06-design-for-brise.ids` | write a file for a program that only reads 0.9.7 |
+IDS does not count subclasses, and many programs write walls as `IFCWALLSTANDARDCASE`. The rules therefore name
+both classes.
 
-### What Max asks for
+## How to write a rule
 
-Each specification has a purpose, because information that nobody uses only costs work:
+| Rule | In IDS |
+| --- | --- |
+| There are no doors in the structural model. | a specification with `usage="prohibited"` and no requirements |
+| There is at least one smoke detector. | `usage="required"` and no requirements |
+| Every room has a number, a name and an area. | `usage="required"` with requirements |
+| Objects without a class only ask for openings. | `usage="optional"` with a requirement for the type |
+| All walls in the structural model are load-bearing. | a `Property` with the value `true` |
+| Windows have a U-value of at most 0.95. | a `Property` with a restriction |
+| If a window has a security rating, it is written as `RC 2`. | `cardinality="optional"` |
+| No room keeps the name `Raum`. | `cardinality="prohibited"` |
+| Foundations name their concrete. | `Material` with a pattern |
+| Pipes belong to a system. | `PartOf` |
+| Walls, doors and windows have a cost group. | `Classification` |
 
-- The names of the storeys come from a list, so that all drawings use the same ones.
-- Load-bearing walls have a fire rating such as `REI 60`, for the building permit.
-- Spaces have a name, an area and a storey, for the living area.
-- Building elements have a cost group of DIN 276. IDS leaves the name of a classification system open, so
-  Max and Linden agree on `DIN 276`.
-- Walls name their material, and none contains asbestos.
-- Ventilation units have a serial number, but only at the handover, when they are installed.
+## Check a model
 
-### What the file of Brise needs
-
-The library reads the file, although its title contains a `&` that is not escaped. It reports what it leaves
-out, which is the element `colour` of the old program. It keeps everything else as it is, and
-`notices` says what is wrong:
-
-- The date is written as `03.05.2027`, and the numbers have a comma.
-- The classes are not in upper case.
-- The data type of the air volume is missing. The library cannot know it, because it does not contain the
-  definitions of IFC. Linden looks it up.
-
-For the names of the classes and properties, there is the
-[IDS-Audit-tool](https://github.com/buildingSMART/IDS-Audit-tool) of buildingSMART. It finds a
-property set that does not exist, for example, which `notices` cannot.
+The library does not check models. For that, there are programs such as
+[IfcTester](https://docs.ifcopenshell.org/ifctester.html).

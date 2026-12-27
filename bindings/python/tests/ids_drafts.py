@@ -22,8 +22,16 @@ from bimrails_ids import (
 )
 from hypothesis import strategies as st
 from ids_documents import TEXT
-from ids_rules import CONFLICTS, LENGTHS, LIMITS, ROWS, is_literal, is_pattern
-from ids_schemas import Version
+from ids_rules import (
+    CONFLICTS,
+    LENGTHS,
+    LIMITS,
+    ORDERS,
+    ROWS,
+    is_contradiction,
+    is_literal,
+    is_pattern,
+)
 
 T = TypeVar("T")
 
@@ -45,6 +53,17 @@ def _joined(*parts: list[str]) -> st.SearchStrategy[str]:
     """One text of each list, one after another."""
     return st.tuples(*map(st.sampled_from, parts)).map("".join)
 
+
+# The parts of an address, right ones and wrong ones.
+ADDRESSES = _joined(
+    ["https:", "", "1:"],
+    ["//", "//a@", "//a@a@"],
+    ["b.de", "[::1]", "[::1"],
+    ["", ":", ":80", ":8a"],
+    ["", "/", "/ä b", "/%20", "/%2"],
+    ["", "?a"],
+    ["", "#a", "#a#"],
+)
 
 # The parts of the values of each type, around the limits of what is right.
 SIGN = ["", "+", "-"]
@@ -85,6 +104,21 @@ RIGHT = {
     "duration": "P1Y6M",
     "boolean": "true",
 }
+# Right values that are close to each other, so that each of their parts can decide which one
+# is greater.
+CLOSE = {
+    "string": TEXT,
+    "double": _joined(["", "-"], ["1.5", "1.25", "0.9", "10", "15e-1", "0"]),
+    "dateTime": _joined(
+        ["2026-12-31", "2027-01-01", "2028-02-29", "2028-03-01"],
+        ["T00:30:00", "T12:00:00", "T24:00:00"],
+        ["", "", "Z", "+13:59", "-14:00"],
+    ),
+    "time": _joined(["09:00:00", "09:30:00", "09:30:00.5"], ["", "", "Z"]),
+    "duration": _joined(
+        ["", "", "-"], ["P1Y", "P11M", "P1D", "PT23H", "PT61M", "PT1H"]
+    ),
+}
 # Parts of regular expressions. libxml2 does not know the escapes that are missing here.
 PARTS = [*"ab09|()?*+{}[]^-.,$/ &é", r"\d", r"\p{L}", r"\P{Nd}", r"\p{IsBasicLatin}"]
 PARTS += [r"\i", r"\c", r"\W", r"\n", r"\.", r"\-", r"\\", r"\/", r"\1", r"\b", r"\a"]
@@ -105,7 +139,7 @@ PATTERNS = st.lists(st.sampled_from(PARTS), max_size=5).map("".join)
 # In what a document can be wrong. Only one kind of error in each document makes sure that
 # no error hides another one.
 FLAWS = ["choice", "choice", "combination", "combination", "limits", "limits", "base"]
-FLAWS += ["literal", "literal", "literal", "", "", ""]
+FLAWS += ["literal", "literal", "literal", "order", "order", "order", "uri", "", "", ""]
 ONE_TO_THREE = st.integers(1, 3)
 # The fields of a restriction have the names of XML Schema in another form.
 FIELDS = {
@@ -138,7 +172,7 @@ class _Drafts:
     def many(self, least: int, most: int) -> range:
         return range(self.draw(st.integers(least, most)))
 
-    def document(self, version: Version) -> Document:
+    def document(self) -> Document:
         info = Info(
             title=self.one([self.draw(TEXT)], None),
             author=self.one([None, "a@b.de", "A b <c@d@e. f>"], "a", "@b.de", "a@.de"),
@@ -147,7 +181,7 @@ class _Drafts:
         )
         count = self.one([1, 2, 3], 0)
         specifications = [self.specification() for _ in range(count)]
-        return Document(version=version, info=info, specifications=specifications)
+        return Document(info=info, specifications=specifications)
 
     def specification(self) -> Specification:
         usage = self.one(["required", "optional", "prohibited"], "1 1", "0 5", "a b")
@@ -195,12 +229,13 @@ class _Drafts:
         parts = rows.get(fields.get("cardinality") or "required", [""])
         if self.flaw == "combination":
             parts = ["", "dataType", "value", "dataType value"]
-        elif self.flaw in {"literal", "limits"}:
+        elif self.flaw in {"literal", "limits", "order"}:
             parts = parts[-1:]
         parts = self.draw(st.sampled_from(parts))
         if kind not in {"partOf", "attribute"}:
-            # The library does not check whether it is an address.
             fields["uri"] = self.one(URIS if is_required else [None], URIS[-1])
+            if self.flaw == "uri" and is_required:
+                fields["uri"] = self.draw(ADDRESSES)
         if "dataType" in parts and kind == "property":
             fields["data_type"] = self.one(["IFCLABEL", "IFCREAL"], "IfcLabel", "")
         if "value" in parts and kind != "partOf":
@@ -233,10 +268,14 @@ class _Drafts:
         return self.one(["Pset_WallCommon", "ä"], None, "", " ")
 
     def value(self) -> str | Restriction:
-        if self.flaw not in {"literal", "limits"} and self.draw(st.booleans()):
+        if self.flaw not in {"literal", "limits", "order"} and self.draw(st.booleans()):
             return self.draw(TEXT)
-        # These are the types with different kinds of limits.
-        bases = ["string", "double", "boolean"] if self.flaw == "limits" else [*LIMITS]
+        bases = [*LIMITS]
+        if self.flaw == "limits":
+            # These are the types with different kinds of limits.
+            bases = ["string", "double", "boolean"]
+        elif self.flaw == "order":
+            bases = [*CLOSE]
         return self.restriction(self.draw(st.sampled_from(bases)))
 
     def restriction(self, base: str, *names: str) -> Restriction:
@@ -252,7 +291,15 @@ class _Drafts:
         }
         for kind in LENGTHS:
             if kind in limits:
-                fields[FIELDS[kind]] = self.one(["0", "12"], "-1", "", "a")
+                fields[FIELDS[kind]] = self.one(["0", "7", "12"], "-1", "", "a")
+        for least, most in ORDERS:
+            low, high = fields.get(FIELDS[least]), fields.get(FIELDS[most])
+            if low is None or high is None:
+                continue
+            is_wrong = is_contradiction(base, least, low, most, high)
+            # Two programs have to agree that it is wrong.
+            if is_wrong is None or (is_wrong and self.flaw != "order"):
+                del fields[FIELDS[least]]
         most = 9 if self.flaw == "literal" else 2
         enumerations = []
         for _ in self.many(1, most) if "enumeration" in limits else []:
@@ -273,10 +320,12 @@ class _Drafts:
         """The kinds of limits in a restriction."""
         chosen = self.draw(st.permutations(LIMITS[base]))
         # The more values there are, the more of them can be wrong.
-        chosen = chosen[: None if self.flaw == "literal" else self.draw(ONE_TO_THREE)]
+        chosen = chosen[
+            : None if self.flaw in {"literal", "order"} else self.draw(ONE_TO_THREE)
+        ]
         for conflict in CONFLICTS:
             if conflict <= {*chosen}:
-                chosen.remove(min(conflict))
+                chosen.remove(self.draw(st.sampled_from(sorted(conflict))))
         if self.flaw == "limits":
             chosen = self.draw(st.sampled_from([[], chosen, chosen, chosen]))
             other = self.draw(st.sampled_from([*FIELDS, "enumeration", "pattern"]))
@@ -284,6 +333,8 @@ class _Drafts:
         return chosen
 
     def literal(self, base: str) -> str:
+        if self.flaw == "order" and base in CLOSE:
+            return self.draw(CLOSE[base])
         text = self.draw(LITERALS[base])
         if self.flaw == "literal" or is_literal(base, text):
             return text
@@ -298,9 +349,9 @@ class _Drafts:
 
 
 @st.composite
-def drafts(draw: st.DrawFn, version: Version) -> Document:
+def drafts(draw: st.DrawFn) -> Document:
     """Documents that are complete or nearly so."""
-    return _Drafts(draw).document(version)
+    return _Drafts(draw).document()
 
 
 def in_order(document: Document) -> Document:

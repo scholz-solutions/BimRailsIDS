@@ -1,12 +1,10 @@
 """What a file contains, read with lxml and not with the library."""
 
-import re
 from typing import Any, TypeAlias
 
-from ids_schemas import IDS, XS, XSI
+from ids_schema import IDS, XS, XSI
 from lxml import etree
 
-NAMESPACES = {"": IDS, "ids": IDS, "xs": XS, "xsi": XSI}
 SCHEMA_LOCATION = f"{{{XSI}}}schemaLocation"
 APPLICABILITY = f"{{{IDS}}}applicability"
 RESTRICTION = f"{{{XS}}}restriction"
@@ -16,10 +14,6 @@ INFO = f"{{{IDS}}}info"
 
 # The name of an element, its attributes, its text and its children.
 Content: TypeAlias = tuple[str, dict[str, str], str, list[Any]]
-
-# A name in the path of a notice: the `@` of an attribute, the namespace or its prefix,
-# the local name and the number.
-STEP = re.compile(r"(@?)(?:\{(.*?)\}|(\w+):)?([\w.-]+)((?:\[\d+\])?)(?=/|$)")
 
 
 def parse(xml: bytes) -> etree._Element:
@@ -81,20 +75,3 @@ def content(node: etree._Element) -> Content:
     text = direct_text(node)
     text = text if has_text(node) else text.strip()
     return str(node.tag), _attributes(node), text, children
-
-
-def places(root: etree._Element, path: str) -> list[tuple[etree._Element, str]]:
-    """What the path of a notice leads to: an element, or an attribute or text of it."""
-    path, _, _ = path.partition("/text()")
-
-    def step(match: re.Match[str]) -> str:
-        at, uri, prefix, name, number = match.groups()
-        # Only attributes without a prefix have no namespace.
-        uri = NAMESPACES[prefix or ""] if uri is None and (prefix or not at) else uri
-        return f"{at}{{{uri}}}{name}{number}" if uri else f"{at}{name}{number}"
-
-    found: Any = etree.ETXPath("/" + STEP.sub(step, path))(root)
-    return [
-        (it.getparent(), str(it.attrname)) if hasattr(it, "attrname") else (it, "")
-        for it in found
-    ]

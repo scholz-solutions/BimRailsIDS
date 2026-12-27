@@ -6,8 +6,8 @@ document.
 
 For example, to read a file and see what a person should look at::
 
-    document, ignored = Document.from_xml(Path("walls.ids").read_bytes())
-    for notice in [*ignored, *document.notices()]:
+    document = Document.from_xml(Path("walls.ids").read_bytes())
+    for notice in document.notices():
         print(notice)
 """
 

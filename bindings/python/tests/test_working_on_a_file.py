@@ -30,8 +30,8 @@ from hypothesis import assume, event, given, note
 from hypothesis import strategies as st
 from ids_documents import TEXT, documents
 from ids_drafts import drafts
-from ids_schemas import IDS, VERSIONS, Schemas, Version, each_version
-from ids_xml import SCHEMA_LOCATION, find, location, parse
+from ids_schema import IDS, Schema
+from ids_xml import find, parse
 from lxml import etree
 
 Part = Document | Specification | Facet
@@ -125,13 +125,12 @@ def _any_part(
     return facets[at], find(node, f"ids:{field}/*")[at], put_facet
 
 
-@each_version
 @given(data=st.data())
 def test_a_change_applies_everywhere_and_to_nothing_else(
-    schemas: Schemas, version: Version, data: st.DataObject
+    schema: Schema, data: st.DataObject
 ):
-    xml = etree.tostring(data.draw(documents(schemas, version)))
-    document, _ = Document.from_xml(xml)
+    xml = etree.tostring(data.draw(documents(schema)))
+    document = Document.from_xml(xml)
     before = document.to_xml()
     root = parse(before)
     part, top, put = _any_part(document, root, data)
@@ -161,30 +160,6 @@ def test_a_change_applies_everywhere_and_to_nothing_else(
     assert document.to_xml() == before
 
 
-@each_version
-@given(data=st.data())
-def test_another_version_has_the_same_content(
-    schemas: Schemas, version: Version, data: st.DataObject
-):
-    xml = etree.tostring(data.draw(documents(schemas, version)))
-    document, _ = Document.from_xml(xml)
-    other = next(it for it in VERSIONS if it != version)
-    converted = document.__replace__(version=other)
-
-    # The versions only differ in the name of IFC 4.3.
-    root = parse(document.to_xml())
-    root.set(SCHEMA_LOCATION, location(other))
-    old, new = {"1.0": ("IFC4X3", "IFC4X3_ADD2")}.get(other, ("IFC4X3_ADD2", "IFC4X3"))
-    for node in root.iter(f"{{{IDS}}}specification"):
-        names = node.get("ifcVersion", "").split()
-        node.set("ifcVersion", " ".join(new if it == old else it for it in names))
-    written = converted.to_xml()
-    assert written == etree.tostring(root, method="c14n")
-    assert schemas.load(other).errors(written) == {}
-    assert Document.from_xml(written) == (converted, ())
-    assert converted.__replace__(version=version) == document
-
-
 def _names(kind: type) -> list[str]:
     """The fields of a class of the model."""
     names = [it for it in dir(kind) if not it.startswith("_")]
@@ -195,14 +170,11 @@ def _fields(value: object) -> dict[str, Any]:
     return {it: getattr(value, it) for it in _names(type(value))}
 
 
-@each_version
 @given(data=st.data())
-def test_documents_behave_like_values(
-    schemas: Schemas, version: Version, data: st.DataObject
-):
-    xml = etree.tostring(data.draw(documents(schemas, version)))
-    document, _ = Document.from_xml(xml)
-    twin, _ = Document.from_xml(xml)
+def test_documents_behave_like_values(schema: Schema, data: st.DataObject):
+    xml = etree.tostring(data.draw(documents(schema)))
+    document = Document.from_xml(xml)
+    twin = Document.from_xml(xml)
     assert (document, hash(document)) == (twin, hash(twin))
 
     kind = data.draw(st.sampled_from([Document, Notice, *KINDS]))
@@ -253,7 +225,7 @@ def _short(value: Any) -> Any:
 def test_mistakes_in_the_code_raise_a_type_error(data: st.DataObject):
     kind = data.draw(st.sampled_from([Document, *KINDS]))
     field = data.draw(st.sampled_from(_names(kind)))
-    document = data.draw(drafts("1.0"))
+    document = data.draw(drafts())
     assume(find_all(document, Entity))
     calls: list[Callable[[], object]] = [
         lambda: kind(**{field: object()}),

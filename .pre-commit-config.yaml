@@ -81,23 +81,22 @@ repos:
       # into `crate::{…}`, but only if it is on one line. Otherwise they reject it.
       - id: layers-base
         name: the base modules only use each other
-        entry: '^(?!\s*//).*\b(crate|super)::(\{(.*, )?)?(?!\{|(Error|Version|error|format|node|rules)\b)'
+        entry: '^(?!\s*//).*\b(crate|super)::(\{(.*, )?)?(?!\{|(Error|error|format|node|rules)\b)'
         language: pygrep
         files: ^crates/bimrails-ids/src/(node|rules|format|error)\.rs$
       - id: layers-model
         name: the model only uses the base
-        entry: '^(?!\s*//).*\bcrate::(\{(.*, )?)?(?!\{|(Error|Version|error|format|node|rules|model)\b)'
+        entry: '^(?!\s*//).*\bcrate::(\{(.*, )?)?(?!\{|(Error|error|format|node|rules|model)\b)'
         language: pygrep
         files: ^crates/bimrails-ids/src/model(/.+)?\.rs$
       - id: layers-notices
         name: the notices only read the model
-        entry: '^(?!\s*//).*\bcrate::(\{(.*, )?)?(?!\{|(Error|Version|error|format|node|rules|model)\b)|&mut dyn (Node|Part|Slot)'
+        entry: '^(?!\s*//).*\bcrate::(\{(.*, )?)?(?!\{|(Error|error|format|node|rules|model)\b)|&mut dyn (Node|Part|Slot)'
         language: pygrep
         files: ^crates/bimrails-ids/src/notices\.rs$
-      # Reading returns notices about what it left out, so this layer also has their types.
       - id: layers-xml
-        name: the XML layer only uses the type of a notice, the model and the base
-        entry: '^(?!\s*//).*\bcrate::(\{(.*, )?)?(?!\{|(Error|Notice|NoticeKind|Version|error|format|node|rules|model)\b)'
+        name: the XML layer only uses the model and the base
+        entry: '^(?!\s*//).*\bcrate::(\{(.*, )?)?(?!\{|(Error|error|format|node|rules|model)\b)'
         language: pygrep
         files: ^crates/bimrails-ids/src/xml(/.+)?\.rs$
       - id: layers

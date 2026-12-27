@@ -79,7 +79,7 @@ pub struct Classification {
     pub system: Option<Value>,
     /// Address of a definition, e.g. in the buildingSMART Data Dictionary (bSDD). It is not
     /// checked in the model.
-    #[ids(path = "@uri", forbidden = "@applicability")]
+    #[ids(path = "@uri", format = "uri", forbidden = "@applicability")]
     pub uri: Option<String>,
     /// Whether the classification must, may or must not exist; required if missing.
     #[ids(path = "@cardinality", forbidden = "@applicability")]
@@ -128,7 +128,7 @@ pub struct Property {
     pub data_type: Option<String>,
     /// Address of a definition, e.g. in the buildingSMART Data Dictionary (bSDD). It is not
     /// checked in the model.
-    #[ids(path = "@uri", forbidden = "@applicability")]
+    #[ids(path = "@uri", format = "uri", forbidden = "@applicability")]
     pub uri: Option<String>,
     /// Whether the property must, may or must not exist; required if missing.
     #[ids(path = "@cardinality", forbidden = "@applicability")]
@@ -146,7 +146,7 @@ pub struct Material {
     pub value: Option<Value>,
     /// Address of a definition, e.g. in the buildingSMART Data Dictionary (bSDD). It is not
     /// checked in the model.
-    #[ids(path = "@uri", forbidden = "@applicability")]
+    #[ids(path = "@uri", format = "uri", forbidden = "@applicability")]
     pub uri: Option<String>,
     /// Whether the material must, may or must not exist; required if missing.
     #[ids(path = "@cardinality", forbidden = "@applicability")]

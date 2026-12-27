@@ -9,7 +9,7 @@ use crate::node::{Node, Path};
 use crate::rules::{Cx, Member};
 
 impl Document {
-    /// Writes the document as IDS XML in its version.
+    /// Writes the document as IDS XML.
     ///
     /// A document can be saved while it is still incomplete, and
     /// [`from_xml`](Self::from_xml) reads all of it again. [`notices`](Self::notices) says
@@ -29,10 +29,10 @@ impl Document {
     pub fn to_xml(&self) -> Result<String, Error> {
         check(self, &Path::Document)?;
         let mut root = Element::new("ids");
-        let location = format!("{ids} {ids}/{}/ids.xsd", self.version, ids = tree::IDS);
+        let location = format!("{ids} {ids}/{}/ids.xsd", tree::VERSION, ids = tree::IDS);
         root.children
             .push(Element::with_text("@xsi:schemaLocation", location));
-        self.write(&mut root, &Cx::new(self.version));
+        self.write(&mut root, &Cx::default());
         Ok(tree::write(&root))
     }
 }

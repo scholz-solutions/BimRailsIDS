@@ -1,4 +1,4 @@
-//! The types of the model: one set for all versions.
+//! The types of the model.
 //!
 //! The types follow the meaning of the data, not the structure of the XML. Each meaning has
 //! one type, no matter where in a document it occurs: a [`Facet`] is the same whether it
