@@ -26,7 +26,6 @@ pub(crate) enum Format {
     /// A number without an exponent.
     Decimal,
     Integer,
-    Boolean,
     /// A date such as `2026-12-31`.
     Date,
     /// A date and time such as `2026-12-31T09:30:00`.
@@ -40,6 +39,7 @@ pub(crate) enum Format {
 impl Format {
     /// Whether the text has the form.
     pub(crate) fn fits(self, text: &str) -> bool {
+        let text = self.trim(text);
         match self {
             Self::Filled => !text.trim().is_empty(),
             Self::Class => {
@@ -54,7 +54,6 @@ impl Format {
             Self::Double => is_double(text),
             Self::Decimal => is_decimal(text),
             Self::Integer => is_digits(text.strip_prefix(['+', '-']).unwrap_or(text)),
-            Self::Boolean => matches!(text, "true" | "false" | "1" | "0"),
             Self::Date => is_date(without_zone(text)),
             Self::DateTime => {
                 let parts = without_zone(text).split_once('T');
@@ -62,6 +61,15 @@ impl Format {
             }
             Self::Time => is_time(without_zone(text)),
             Self::Duration => is_duration(text),
+        }
+    }
+
+    /// The text without the white space that XML Schema ignores around it. Around a date, it
+    /// is a mistake all the same, because libxml2 does not accept it.
+    fn trim(self, text: &str) -> &str {
+        match self {
+            Self::Uri | Self::Count => text.trim_ascii(),
+            _ => text,
         }
     }
 
@@ -73,6 +81,7 @@ impl Format {
         if !self.fits(one) || !self.fits(other) {
             return Vec::new();
         }
+        let (one, other) = (self.trim(one), self.trim(other));
         let orders = match self {
             Self::Double => {
                 let numbers = one.parse::<f64>().ok().zip(other.parse::<f64>().ok());
@@ -81,13 +90,9 @@ impl Format {
             Self::Count | Self::Decimal | Self::Integer => Some(vec![compare_decimals(one, other)]),
             Self::Date | Self::DateTime | Self::Time => compare_moments(one, other),
             Self::Duration => compare_durations(one, other),
-            Self::Filled
-            | Self::Class
-            | Self::Upper
-            | Self::Email
-            | Self::Uri
-            | Self::Pattern
-            | Self::Boolean => None,
+            Self::Filled | Self::Class | Self::Upper | Self::Email | Self::Uri | Self::Pattern => {
+                None
+            }
         };
         orders.unwrap_or_default()
     }
@@ -101,11 +106,12 @@ impl Format {
             Self::Email => "an email address",
             Self::Uri => "an address such as https://example.com/wall",
             Self::Count => "a number of characters such as 12",
-            Self::Pattern => "a regular expression of XML Schema",
+            Self::Pattern => {
+                "a regular expression of XML Schema, which has no `(?:…)`, `(?=…)`, `*?` or `\\b`"
+            }
             Self::Double => "a number such as 12.5 or 1.5E3",
             Self::Decimal => "a number such as 12.5",
             Self::Integer => "an integer such as 12",
-            Self::Boolean => "true or false",
             Self::Date => "a date such as 2026-12-31",
             Self::DateTime => "a date and time such as 2026-12-31T09:30:00",
             Self::Time => "a time such as 09:30:00",
@@ -123,9 +129,10 @@ pub(crate) fn is_xml_char(c: char) -> bool {
 fn is_email(text: &str) -> bool {
     let parts = text.split_once('@').and_then(|(name, rest)| {
         let (host, domain) = rest.split_once('.')?;
-        Some(!name.is_empty() && !host.is_empty() && !domain.is_empty())
+        let is_line = !domain.is_empty() && !domain.contains(['\r', '\n']);
+        Some(!name.is_empty() && !host.is_empty() && is_line)
     });
-    parts.unwrap_or_default() && !text.contains(['\r', '\n'])
+    parts.unwrap_or_default()
 }
 
 /// Whether the text is a reference by RFC 3986 (<https://www.rfc-editor.org/rfc/rfc3986>).
@@ -136,7 +143,6 @@ fn is_uri(text: &str) -> bool {
         let digits = rest.as_bytes().get(..2);
         digits.is_some_and(|it| it.iter().all(u8::is_ascii_hexdigit))
     };
-    let text = text.trim_ascii();
     let (text, fragment) = text.split_once('#').unwrap_or((text, ""));
     let (path, query) = text.split_once('?').unwrap_or((text, ""));
     // A `:` in the first part of the path ends the scheme.
@@ -296,7 +302,7 @@ fn compare_decimals(one: &str, other: &str) -> Ordering {
     }
 }
 
-/// The number of days from the start of the year 0 to the first of a month, which is counted
+/// The number of days from 1 March of the year 0 to the first of a month, which is counted
 /// from January of that year.
 fn days_before(month: i128) -> i128 {
     // Years that start in March have the leap day at their end.
@@ -421,7 +427,7 @@ fn is_pattern(text: &str) -> bool {
     skip_branches(&mut chars, 0).is_some() && chars.next().is_none()
 }
 
-/// How deep groups in a regular expression may be nested, so that a wrong one cannot
+/// How deep groups and classes in a regular expression may be nested, so that a wrong one cannot
 /// overflow the stack.
 const MAX_GROUPS: usize = 100;
 
@@ -434,9 +440,9 @@ fn skip_branches(chars: &mut Peekable<Chars<'_>>, depth: usize) -> Option<()> {
                 skip_branches(chars, depth + 1)?;
                 chars.next_if_eq(&')')?;
             }
-            '[' => skip_class(chars)?,
+            '[' => skip_class(chars, depth)?,
             '\\' => _ = escape(chars)?,
-            '(' | '?' | '*' | '+' | ']' => return None,
+            '(' | '?' | '*' | '+' | '{' | ']' => return None,
             _ => {}
         }
         if chars.next_if(|c| matches!(c, '?' | '*' | '+')).is_none()
@@ -470,24 +476,28 @@ fn until_brace(chars: &mut Peekable<Chars<'_>>) -> Option<String> {
 }
 
 /// Skips the rest of a character class such as `[A-Z-[IO]]`.
-fn skip_class(chars: &mut Peekable<Chars<'_>>) -> Option<()> {
+fn skip_class(chars: &mut Peekable<Chars<'_>>, depth: usize) -> Option<()> {
     chars.next_if_eq(&'^');
     let mut count = 0;
     loop {
         let start = match chars.next()? {
             ']' => return (count > 0).then_some(()),
             '[' => return None,
-            '-' if count > 0 && chars.next_if_eq(&'[').is_some() => {
-                skip_class(chars)?;
+            '-' if count > 0 && depth < MAX_GROUPS && chars.next_if_eq(&'[').is_some() => {
+                skip_class(chars, depth + 1)?;
                 return chars.next_if_eq(&']').map(|_| ());
             }
             '\\' => escape(chars)?,
             c => Escape::One(c),
         };
         count += 1;
-        // A `-` before the end or before a class to subtract is no range.
+        // A `-` after several characters such as `\d`, before the end or before a class to
+        // subtract is no range.
         let mut ahead = chars.clone();
-        if ahead.next() != Some('-') || matches!(ahead.next(), Some(']' | '[')) {
+        if matches!(start, Escape::Many)
+            || ahead.next() != Some('-')
+            || matches!(ahead.next(), Some(']' | '['))
+        {
             continue;
         }
         chars.next();

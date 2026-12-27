@@ -9,7 +9,8 @@
 //! | `+value`, `!+value` | if this field of the same struct has a value, or has none |
 //! | `+cardinality=optional`, `!+base=xs:string` | if the field has this text, or not |
 //!
-//! Names in conditions are those of the model, not of the XML.
+//! Names in conditions are those of the model, not of the XML. An unknown field is a compile
+//! error, but a misspelt role or text never matches.
 //!
 //! Annotations with a value can depend on conditions. They are a list of parts
 //! `condition: value` separated by `|`, and the first part whose condition holds applies.
@@ -44,12 +45,16 @@ impl Clause {
                 None => Err(format!("unknown field `{name}`")),
             }
         };
+        let set = |own: &mut Option<String>, role: &str| match own.replace(role.to_owned()) {
+            Some(first) => Err(format!("both `{first}` and `{role}` in one clause")),
+            None => Ok(()),
+        };
         let mut clause = Self::default();
         for token in text.split_whitespace() {
             if let Some(role) = token.strip_prefix("!@") {
-                clause.not_role = Some(role.to_owned());
+                set(&mut clause.not_role, role)?;
             } else if let Some(role) = token.strip_prefix('@') {
-                clause.role = Some(role.to_owned());
+                set(&mut clause.role, role)?;
             } else if let Some(field) = token.strip_prefix("!+") {
                 clause.absent.push(condition(field)?);
             } else if let Some(field) = token.strip_prefix('+') {

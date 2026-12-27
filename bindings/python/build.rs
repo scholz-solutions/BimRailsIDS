@@ -145,9 +145,7 @@ fn structure(item: &ItemStruct, enums: &Enums, is_of_text: bool) -> TokenStream 
                 &self,
                 #(#names: Replacement<<#types as Bridge>::Object>),*
             ) -> PyResult<Self> {
-                let mut object = self.0.clone();
-                #(#names.put(&mut object.#names)?;)*
-                Ok(Self(object))
+                Ok(Self(#name { #(#names: #names.or(&self.0.#names)?),* }))
             }
 
             #methods
@@ -189,8 +187,7 @@ fn from_text(class: &Ident, name: &Ident) -> TokenStream {
                 } else if let Ok(text) = object.extract::<String>() {
                     Ok(Self(#name::from(text.as_str())))
                 } else {
-                    let ty = object.get_type();
-                    Err(PyTypeError::new_err(format!("{ty} is no {}", #python)))
+                    Err(PyTypeError::new_err(wrong_type(&object, #python)?))
                 }
             }
         }
@@ -244,7 +241,7 @@ fn allowed_texts(field: &Field, enums: &Enums) -> Vec<(String, String)> {
     let names = names(&field.ty);
     let mut texts = names.last().and_then(|name| enums.get(name)).cloned();
     // With a condition, they do not apply everywhere, e.g. `@name: xs:string`.
-    if let Some(own) = option(&field.attrs, "values").filter(|values| !values.contains(':'))
+    if let Some(own) = option(&field.attrs, "values").filter(|values| !values.contains(": "))
         && let Some(texts) = &mut texts
     {
         texts.retain(|(text, _)| own.split_whitespace().any(|own| own == text));
@@ -352,8 +349,7 @@ fn choice(item: &ItemEnum) -> TokenStream {
                 } #(else if let Ok(value) = object.extract() {
                     Ok(Self::#idents { value })
                 })* else {
-                    let ty = object.get_type();
-                    Err(PyTypeError::new_err(format!("{ty} is no {}", #python)))
+                    Err(PyTypeError::new_err(wrong_type(&object, #python)?))
                 }
             }
         }

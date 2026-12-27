@@ -32,7 +32,7 @@ pub struct Notice {
 pub enum NoticeKind {
     /// IDS requires the field.
     Missing,
-    /// The value is not written as it has to be, e.g. a number with a comma.
+    /// The value is not written as it has to be, e.g. a date as `31.12.2026`.
     Malformed,
     /// IDS does not allow the value here.
     NotAllowed,
@@ -201,7 +201,9 @@ impl<'a> Search<'a> {
                     self.format(text, format, &Path::Field(&path, "value"));
                 }
             }
-            for (name, text) in least.iter().chain(&most) {
+            // Names have no such limits, which is a notice of its own.
+            let limits = least.iter().chain(&most).filter(|_| role.is_empty());
+            for (name, text) in limits {
                 if let Some(text) = text {
                     self.format(text, format, &Path::Field(path, name));
                 }
@@ -243,20 +245,22 @@ impl<'a> Search<'a> {
     }
 }
 
-/// How the values of a restriction with this base are written, if not any text is right.
+/// How the values of a restriction with this base are written, if not any text is right. For
+/// names, the base does not matter: if it is wrong, that is a notice of its own.
 fn format_of(base: Option<&BaseType>, role: &str) -> Option<Format> {
     match base {
-        Some(BaseType::String) if role == "class" => Some(Format::Class),
-        Some(BaseType::String) if role == "name" => Some(Format::Filled),
+        _ if role == "class" => Some(Format::Class),
+        _ if role == "name" => Some(Format::Filled),
         Some(BaseType::Double | BaseType::Float) => Some(Format::Double),
         Some(BaseType::Decimal) => Some(Format::Decimal),
         Some(BaseType::Integer) => Some(Format::Integer),
-        Some(BaseType::Boolean) => Some(Format::Boolean),
         Some(BaseType::Date) => Some(Format::Date),
         Some(BaseType::DateTime) => Some(Format::DateTime),
         Some(BaseType::Time) => Some(Format::Time),
         Some(BaseType::Duration) => Some(Format::Duration),
-        Some(BaseType::String | BaseType::AnyUri | BaseType::Other(_)) | None => None,
+        // `xs:boolean` allows only patterns, and `xs:anyURI` almost any text.
+        Some(BaseType::String | BaseType::Boolean | BaseType::AnyUri | BaseType::Other(_))
+        | None => None,
     }
 }
 

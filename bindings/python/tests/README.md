@@ -2,7 +2,7 @@
 
 A client says in an IDS file what a model needs, and a checker decides by it whether a
 model is accepted. These tests check that both can rely on the file: nothing in it gets lost,
-its errors are found, and other programs accept the result. The [documentation of the format](../../../docs/ids/README.md) explains the terms.
+its errors are found, and the result follows the official schema. The [documentation of the format](../../../docs/ids/README.md) explains the terms.
 
 ## Running the tests
 

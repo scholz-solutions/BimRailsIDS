@@ -46,7 +46,8 @@ pub struct Entity {
     pub instructions: Option<String>,
 }
 
-/// A relation to an object that the selected one is part of, directly or through others.
+/// A relation to an object that the selected one is part of, directly or through others. With
+/// a [`relation`](Self::relation), all steps on the way have to be of this kind.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Ids)]
 pub struct PartOf {
     /// The class of the larger object.
@@ -70,8 +71,8 @@ pub struct PartOf {
 /// A reference to a classification, e.g. of DIN 276 or Uniclass.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Ids)]
 pub struct Classification {
-    /// The code. Codes below it count too, e.g. `EF_25_10` for `EF_25`. Without a value, any
-    /// code counts.
+    /// The code. Codes below it, e.g. `EF_25_10` for `EF_25`, count too if the model contains
+    /// the hierarchy of the codes. Without a value, any code counts.
     #[ids(path = "value/*", required = "+cardinality=optional")]
     pub value: Option<Value>,
     /// Name of the classification system, as in the model.
@@ -95,7 +96,7 @@ pub struct Attribute {
     /// Name of the attribute, e.g. `Description`.
     #[ids(path = "name/*", role = "name", required)]
     pub name: Option<Value>,
-    /// The value. Without it, any value counts that is not empty.
+    /// The value in SI units, e.g. metres. Without it, any value counts that is not empty.
     #[ids(path = "value/*", required = "+cardinality=optional")]
     pub value: Option<Value>,
     /// Whether the attribute must, may or must not have the value; required if missing.
@@ -165,7 +166,8 @@ pub enum Cardinality {
     /// It may lack it. If it has it, the value and the data type must be right.
     #[ids(value = "optional")]
     Optional,
-    /// It must not have it. If the facet has a value, only this value is not allowed.
+    /// It must not have it. If the facet has a value, only this value is not allowed. A
+    /// property cannot have a value then.
     #[ids(value = "prohibited")]
     Prohibited,
     /// A value that IDS does not have.
@@ -176,7 +178,7 @@ pub enum Cardinality {
 /// The kind of a relation between a part and a larger object, named after its IFC class.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Ids)]
 pub enum Relation {
-    /// The object is made of its parts, e.g. a stair and its flights.
+    /// The object is a part of another one, e.g. a flight of a stair.
     #[ids(value = "IFCRELAGGREGATES")]
     Aggregates,
     /// The object is in a group, e.g. a system.

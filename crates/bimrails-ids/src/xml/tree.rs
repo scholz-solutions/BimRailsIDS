@@ -30,11 +30,14 @@ const NAMESPACES: [(&str, &str); 3] = [
     ("xsi", "http://www.w3.org/2001/XMLSchema-instance"),
 ];
 
+/// The name of the elements that have another namespace, or none.
+const FOREIGN: &str = "{}";
+
 /// An element, or an attribute, which is stored as a child whose name starts with `@`.
 ///
 /// Names do not depend on the prefixes of the file. Those of IDS and the attributes without a
-/// prefix are bare, e.g. `info` and `@name`. Others have the prefix `xs:` or `xsi:`, or else
-/// their namespace in braces.
+/// prefix are bare, e.g. `info` and `@name`. Others have the prefix `xs:` or `xsi:`. All other
+/// elements are called [`FOREIGN`], and all other attributes are left out.
 #[derive(Default)]
 pub(crate) struct Element {
     pub(crate) name: Cow<'static, str>,
@@ -82,10 +85,11 @@ impl Element {
 ///
 /// Errors that leave the content clear are accepted:
 ///
-/// - Characters that XML forbids are dropped, also as a reference like `&#0;`.
-/// - A `&` that starts no known reference is text. The names of HTML such as `&nbsp;` are
+/// - Characters that XML forbids are dropped, also as a reference like `&#0;`, and so are
+///   references to a character that are written wrongly, e.g. `&#D;`.
+/// - Any other `&` that starts no known reference is text. The names of HTML such as `&nbsp;` are
 ///   known.
-/// - Attributes may be repeated or lack the quotes.
+/// - Attributes may be repeated; the first one counts.
 /// - Text outside the root element is ignored.
 ///
 /// A missing or wrong end tag is an error, because the file may be truncated.
@@ -98,10 +102,12 @@ pub(crate) fn parse(data: &[u8]) -> Result<Element, Error> {
     // The first entry is an artificial parent of the root element.
     let mut open = vec![Element::default()];
     loop {
-        let event = reader.read_event().map_err(|error| {
+        let event = reader.read_event();
+        let event = event.map_err(|error| {
             // Only the source of the error says what is wrong.
             let reason = error.source().map(ToString::to_string);
-            Error::new("XML", reason.unwrap_or_else(|| error.to_string()))
+            let reason = reason.unwrap_or_else(|| error.to_string());
+            error_at(&text, reader.error_position(), reason)
         })?;
         let Some(current) = open.last_mut() else {
             break;
@@ -110,9 +116,12 @@ pub(crate) fn parse(data: &[u8]) -> Result<Element, Error> {
             Event::Start(tag) => {
                 if open.len() > MAX_DEPTH {
                     let reason = format!("elements nested deeper than {MAX_DEPTH}");
-                    return Err(Error::new("XML", reason));
+                    return Err(error_at(&text, reader.buffer_position(), reason));
                 }
-                open.push(start(&tag, reader.resolver()));
+                let element = start(&tag, reader.resolver());
+                let element =
+                    element.map_err(|it| error_at(&text, reader.buffer_position(), it))?;
+                open.push(element);
             }
             Event::End(_) => {
                 if let Some(closed) = open.pop()
@@ -139,10 +148,7 @@ pub(crate) fn parse(data: &[u8]) -> Result<Element, Error> {
     match (roots.next(), roots.next()) {
         (Some(root), None) => Ok(root),
         (None, _) => Err(Error::new("XML", "this is not an XML file")),
-        (_, Some(second)) => {
-            let reason = format!("second root element {}", second.name);
-            Err(Error::new("XML", reason))
-        }
+        (_, Some(_)) => Err(Error::new("XML", "more than one root element")),
     }
 }
 
@@ -168,20 +174,31 @@ fn decode(data: &[u8]) -> Result<Cow<'_, str>, Error> {
     text.map_err(|error| Error::new("XML", error.to_string()))
 }
 
+/// An error at a position in the text, counted in bytes.
+fn error_at(text: &str, position: u64, reason: impl Into<String>) -> Error {
+    let position = usize::try_from(position).unwrap_or(usize::MAX);
+    let before = text.bytes().take(position);
+    let line = before.filter(|c| *c == b'\n').count() + 1;
+    Error::new(format!("XML, line {line}"), reason)
+}
+
 /// The element of a start tag, with its attributes.
-fn start(tag: &BytesStart<'_>, namespaces: &NamespaceResolver) -> Element {
+fn start(tag: &BytesStart<'_>, namespaces: &NamespaceResolver) -> Result<Element, String> {
     let (namespace, local) = namespaces.resolve_element(tag.name());
     let mut element = Element::new(match namespace {
-        ResolveResult::Bound(Namespace(IDS)) => local.as_ref().to_owned(),
-        // Without a namespace, it is not the element of IDS.
-        ResolveResult::Unbound => format!("{{}}{}", local.as_ref()),
-        _ => name(tag.name(), &namespace),
+        ResolveResult::Bound(Namespace(IDS)) => local.as_ref().to_owned().into(),
+        // Nobody reads these. A name without its namespace could be one of IDS.
+        ResolveResult::Unbound => FOREIGN.into(),
+        _ if is_foreign(&namespace) => FOREIGN.into(),
+        _ => Cow::from(name(tag.name(), &namespace)),
     });
-    for attribute in tag.html_attributes().with_checks(false).flatten() {
-        if attribute.key.as_namespace_binding().is_some() {
+    // The checks would refuse repeated attributes.
+    for attribute in tag.attributes().with_checks(false) {
+        let attribute = attribute.map_err(|error| error.to_string())?;
+        let (namespace, _) = namespaces.resolve_attribute(attribute.key);
+        if attribute.key.as_namespace_binding().is_some() || is_foreign(&namespace) {
             continue;
         }
-        let (namespace, _) = namespaces.resolve_attribute(attribute.key);
         let mut child = Element::new(format!("@{}", name(attribute.key, &namespace)));
         push_attribute(&mut child.text, &attribute.value);
         // The only attribute whose text is a name, so that its prefix has to be resolved too.
@@ -192,7 +209,15 @@ fn start(tag: &BytesStart<'_>, namespaces: &NamespaceResolver) -> Element {
         }
         element.children.push(child);
     }
-    element
+    Ok(element)
+}
+
+/// Whether the namespace is known and none of [`NAMESPACES`].
+fn is_foreign(namespace: &ResolveResult<'_>) -> bool {
+    let ResolveResult::Bound(Namespace(uri)) = namespace else {
+        return false;
+    };
+    NAMESPACES.iter().all(|(_, own)| own != uri)
 }
 
 /// A name with the prefix of this module, or else with its namespace in braces.
@@ -206,7 +231,7 @@ fn name(name: QName<'_>, namespace: &ResolveResult<'_>) -> String {
         ResolveResult::Bound(Namespace(uri)) => {
             let own = NAMESPACES.iter().find(|(_, own)| own == uri);
             own.map_or_else(
-                // Short, because every element repeats an address that the file has once.
+                // Short, because every restriction repeats an address that the file has once.
                 || format!("{{{uri:.200}}}{local}"),
                 |(own, _)| format!("{own}:{local}"),
             )

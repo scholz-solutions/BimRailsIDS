@@ -13,9 +13,8 @@ pub(crate) struct Binding {
     pub(crate) path: &'static [&'static str],
     /// The values are written in the order of their variants.
     pub(crate) is_sorted: bool,
-    /// [`Bindings::BINDINGS`] of the type of the value. A function, because the tables are
-    /// constants, which cannot refer to each other directly.
-    pub(crate) variants: fn() -> &'static [Self],
+    /// [`Bindings::BINDINGS`] of the type of the value.
+    pub(crate) variants: &'static [Self],
 }
 
 /// The locations of the parts of a type, for reading and writing.

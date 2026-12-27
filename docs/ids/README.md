@@ -1,7 +1,8 @@
 # IDS
 
-IDS (Information Delivery Specification) is a file format of buildingSMART. An IDS file says which
-information a building model in the format IFC has to contain, so that software can check a model against it.
+IDS (Information Delivery Specification) is a file format of buildingSMART. An IDS file has the
+extension `.ids` and is written in XML. It says which information a building model in the format IFC has to
+contain, so that software can check a model against it.
 
 This documentation explains what the files are for and what they contain. The source is the
 [repository of the standard](https://github.com/buildingSMART/IDS) with the schema, the user manual, the
@@ -20,6 +21,30 @@ A file is a list of **specifications**. Each one has two parts:
 
 Both consist of **facets**. A facet describes one aspect of an object: its class, an attribute, a property, a
 classification, a material, or the larger object that it is part of.
+
+This specification says that every wall needs a fire rating:
+
+```xml
+<ids:specification ifcVersion="IFC4" name="Fire rating of walls">
+  <ids:applicability maxOccurs="unbounded" minOccurs="1">
+    <ids:entity>
+      <ids:name>
+        <ids:simpleValue>IFCWALL</ids:simpleValue>
+      </ids:name>
+    </ids:entity>
+  </ids:applicability>
+  <ids:requirements>
+    <ids:property dataType="IFCLABEL">
+      <ids:propertySet>
+        <ids:simpleValue>Pset_WallCommon</ids:simpleValue>
+      </ids:propertySet>
+      <ids:baseName>
+        <ids:simpleValue>FireRating</ids:simpleValue>
+      </ids:baseName>
+    </ids:property>
+  </ids:requirements>
+</ids:specification>
+```
 
 ## What IDS can and cannot say
 

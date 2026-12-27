@@ -83,20 +83,21 @@ repos:
         name: the base modules only use each other
         entry: '^(?!\s*//).*\b(crate|super)::(\{(.*, )?)?(?!\{|(Error|error|format|node|rules)\b)'
         language: pygrep
-        files: ^crates/bimrails-ids/src/(node|rules|format|error)\.rs$
+        # All other modules too, so that a new one is not left out.
+        files: ^crates/bimrails-ids/src/(?!(lib|model|notices|xml)[./]).+\.rs$
       - id: layers-model
         name: the model only uses the base
-        entry: '^(?!\s*//).*\bcrate::(\{(.*, )?)?(?!\{|(Error|error|format|node|rules|model)\b)'
+        entry: '^(?!\s*//).*\b(crate|super::super)::(\{(.*, )?)?(?!\{|(Error|error|format|node|rules|model)\b)'
         language: pygrep
         files: ^crates/bimrails-ids/src/model(/.+)?\.rs$
       - id: layers-notices
         name: the notices only read the model
-        entry: '^(?!\s*//).*\bcrate::(\{(.*, )?)?(?!\{|(Error|error|format|node|rules|model)\b)|&mut dyn (Node|Part|Slot)'
+        entry: '^(?!\s*//).*\b(crate|super)::(\{(.*, )?)?(?!\{|(Error|error|format|node|rules|model)\b)|&mut dyn (Node|Part|Slot)'
         language: pygrep
         files: ^crates/bimrails-ids/src/notices\.rs$
       - id: layers-xml
         name: the XML layer only uses the model and the base
-        entry: '^(?!\s*//).*\bcrate::(\{(.*, )?)?(?!\{|(Error|error|format|node|rules|model)\b)'
+        entry: '^(?!\s*//).*\b(crate|super::super)::(\{(.*, )?)?(?!\{|(Error|error|format|node|rules|model)\b)'
         language: pygrep
         files: ^crates/bimrails-ids/src/xml(/.+)?\.rs$
       - id: layers
@@ -113,7 +114,7 @@ repos:
         pass_filenames: false
       - id: ty
         name: ty check
-        entry: uv run --no-sync ty check --project bindings/python
+        entry: uv run --no-sync ty check --project bindings/python --extra-search-path examples/family_house bindings/python examples
         language: system
         types_or: [python, pyi]
         pass_filenames: false

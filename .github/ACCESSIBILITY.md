@@ -22,7 +22,7 @@ a standard such as WCAG.
   Markdown file is text. For the [diagram of the model](../docs/model/README.md), the
   [Python API](../bindings/python/python/bimrails_ids/_core.pyi) lists all types and fields.
 - **Language:** the documentation is in English and contains some German terms, which are not
-  marked as German. The [glossary](../docs/ids/README.md#glossary) explains them.
+  marked as German. The [glossary](../docs/ids/README.md#glossary) or the text around them explains them.
 
 ## Reporting a barrier
 

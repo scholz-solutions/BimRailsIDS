@@ -9,7 +9,7 @@
 //! required data is `Option`, numbers and dates are `String`, and value lists have a variant
 //! `Other`.
 
-// `docs/architecture.md` explains the `ids` annotations.
+// The crate `bimrails-ids-derive` explains the `ids` annotations.
 
 mod document;
 mod facet;

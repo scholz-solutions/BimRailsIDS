@@ -10,6 +10,7 @@ functions. The [documentation of the standard](ids/README.md) explains the terms
 - [Usage of a specification](#usage-of-a-specification)
 - [Cardinality of a requirement](#cardinality-of-a-requirement)
 - [See what is missing or wrong](#see-what-is-missing-or-wrong)
+- [From a table and back](#from-a-table-and-back)
 - [Merge files](#merge-files)
 - [Check a file with the IDS-Audit-tool](#check-a-file-with-the-ids-audit-tool)
 - [What gets lost](#what-gets-lost)
@@ -27,17 +28,19 @@ from pathlib import Path
 
 import bimrails_ids as ids
 
-document = ids.Document.from_xml(Path("requirements.ids").read_bytes())
+document = ids.Document.from_xml(Path("requirements.ids").read_bytes())  # any IDS file
 info = document.info.__replace__(date="2026-12-31", milestone="Tender")
 document = document.__replace__(info=info)
 Path("copy.ids").write_bytes(document.to_xml())
 ```
 
 All objects are immutable. `__replace__` returns a copy with other values; from Python 3.13 on, you can
-write `copy.replace(document, info=info)` instead.
+write `copy.replace(document, info=info)` instead. To add or remove a part of a list, pass the whole new
+list. Only `Facet`, `Value` and `Notice` have no `__replace__`: create a new one.
 
 Read the file as bytes, not as text: `from_xml` finds out the encoding. It accepts small errors in the
-XML, such as control characters or a `&` that is not escaped, and elements in a wrong order. Values
+XML, such as control characters or a `&` that is not escaped, and elements in a wrong order. If an error
+leaves the content unclear, it raises an [`Error`](#errors). Values
 that IDS does not allow stay in the document as they are, and
 [`notices`](#see-what-is-missing-or-wrong) reports them.
 
@@ -87,7 +90,9 @@ def explain_required(specification: ids.Specification) -> ids.Specification:
 document = ids.edit(document, ids.Specification, explain_required)
 ```
 
-A facet is one of six variants, and its content is in `value`:
+A facet is one of six variants, and a value is one of two. Their content is in `value`: for a
+`Value.Simple` the text, and for a `Value.Restriction` the [`Restriction`](#values-and-restrictions). The
+content of a facet is easiest to get with `match`:
 
 ```python
 for specification in document.specifications:
@@ -105,14 +110,18 @@ A specification selects objects of the model (`applicability`) and says what eac
 (`requirements`). Both are lists of facets:
 
 ```python
-external_walls = ids.Specification(
+load_bearing_walls = ids.Specification(
     name="Load-bearing walls",
     identifier="ARC-01",
     ifc_versions=["IFC4", "IFC4X3_ADD2"],
     description="The fire safety concept needs the fire rating.",
     instructions="The architect enters the values before the tender.",
     applicability=[
-        ids.Entity(name="IFCWALL"),
+        ids.Entity(
+            name=ids.Restriction(
+                base="xs:string", enumerations=["IFCWALL", "IFCWALLSTANDARDCASE"]
+            )
+        ),
         ids.Property(
             property_set="Pset_WallCommon",
             name="LoadBearing",
@@ -133,7 +142,7 @@ external_walls = ids.Specification(
 )
 document = ids.Document(
     info=ids.Info(title="Fire safety", author="office@example.com"),
-    specifications=[external_walls],
+    specifications=[load_bearing_walls],
 )
 ```
 
@@ -146,8 +155,9 @@ text stands for an `Enumeration` without a documentation. When you read a field,
 `Facet`, `Value` or `Enumeration`, so compare it with `ids.Value.Simple("IFCWALL")` and not with
 `"IFCWALL"`.
 
-Write the names of classes and data types in upper case. Subclasses do not count: name each class that
-you mean. [Structure](ids/structure.md#facets) describes all facets.
+The texts for `ifc_versions` are `IFC2X3`, `IFC4` and `IFC4X3_ADD2`. Write the names of classes and data
+types in upper case. Subclasses do not count: name each class that you mean in a `Restriction`, as in the
+example. A second `Entity` in the applicability is not allowed. [Structure](ids/structure.md#facets) describes all facets.
 
 ## Values and restrictions
 
@@ -192,6 +202,9 @@ All values are `str`, also numbers, exactly as in the file:
   [SI unit of their data type](https://github.com/buildingSMART/IDS/blob/development/Documentation/UserManual/units.md),
   e.g. metres. A file cannot name another unit, so convert the values before.
 
+`notices` checks how a value is written only in a restriction. For a single value such as `0,25`, use the
+[IDS-Audit-tool](#check-a-file-with-the-ids-audit-tool).
+
 A pattern is a regular expression of XML Schema. It always applies to the whole value, and it differs
 from those of Python: it has no lookahead, no lazy quantifiers such as `.*?` and no groups such as
 `(?:…)`. `^` and `$` are normal characters in it. `notices` does not report them, but `^DT01$` does not
@@ -207,14 +220,17 @@ match the name `DT01`.
 | `optional` | `minOccurs="0" maxOccurs="unbounded"` | The model may have no such object. All that it has have to meet the requirements. |
 | `prohibited` | `minOccurs="0" maxOccurs="0"` | The model must not have such an object. There are no requirements. |
 
-Use `optional` if a file is for several models, and not each of them contains such objects:
+Use `optional` if a file is for several models, and not each of them contains such objects. This example
+leaves the prohibited specifications as they are:
 
 ```python
-document = ids.edit(
-    document,
-    ids.Specification,
-    lambda specification: specification.__replace__(usage="optional"),
-)
+def not_in_every_model(specification: ids.Specification) -> ids.Specification:
+    if specification.usage != "required":
+        return specification
+    return specification.__replace__(usage="optional")
+
+
+document = ids.edit(document, ids.Specification, not_in_every_model)
 ```
 
 The [example](../examples/family_house/README.md) uses `prohibited` to keep pipes and cables out of the architecture
@@ -269,7 +285,7 @@ documentation. It works on the document, not on the XML, and changes nothing. A 
 | Kind | Meaning |
 | --- | --- |
 | `missing` | IDS requires the field. |
-| `malformed` | The value is not written as it has to be, e.g. a number with a comma. |
+| `malformed` | The value is not written as it has to be, e.g. a date as `31.12.2026`. |
 | `not allowed` | IDS does not allow the value here, or it contradicts another one, e.g. a minimum above the maximum. |
 | `repeated` | Two specifications have the same identifier. The file is valid, but programs may confuse them. |
 
@@ -278,6 +294,62 @@ not mean that a specification makes sense for IFC. The library does not know whe
 type exists, or whether a value fits its data type.
 [Rules outside of the schema](ids/structure.md#rules-outside-of-the-schema) lists what `notices`
 checks and what it does not.
+
+## From a table and back
+
+Requirements are often collected in a table. This example makes one specification of each row. An empty cell
+is an empty text and not a missing value, hence the `or None`:
+
+```python
+import csv
+
+with open("requirements.csv", newline="", encoding="utf-8") as file:
+    rows = list(csv.DictReader(file))
+from_table = ids.Document(
+    info=ids.Info(title="Requirements from the table"),
+    specifications=[
+        ids.Specification(
+            name=row["name"],
+            identifier=row["identifier"] or None,
+            ifc_versions=["IFC4"],
+            applicability=[ids.Entity(name=row["class"])],
+            requirements=[
+                ids.Property(
+                    property_set=row["set"],
+                    name=row["property"],
+                    data_type=row["type"],
+                    value=row["value"] or None,
+                )
+            ],
+        )
+        for row in rows
+    ],
+)
+```
+
+If a program returns numbers instead of texts, convert them, e.g. with `str`.
+
+For the way back, a value needs a readable text. This example lists the allowed values and shows other
+limits as they are in Python:
+
+```python
+def text(value: ids.Value | None) -> str:
+    match value:
+        case ids.Value.Simple(simple):
+            return simple
+        case ids.Value.Restriction(limits) if limits.enumerations:
+            return " or ".join(it.value or "" for it in limits.enumerations)
+        case ids.Value.Restriction(limits):
+            return repr(limits)
+    return ""
+
+
+for specification in document.specifications:
+    for facet in specification.requirements:
+        for prop in ids.find_all(facet, ids.Property):
+            cells = (prop.property_set, prop.name, prop.value)
+            print(specification.name, *map(text, cells), sep=";")
+```
 
 ## Merge files
 
@@ -299,16 +371,8 @@ The information about the files is not merged: `milestone` and `purpose`
 apply to a whole file, so check that they still fit.
 
 An identifier can occur in several files. `notices` then reports it as `repeated`, and you
-decide whether it is the same specification or needs another identifier. This example
-numbers all specifications again:
-
-```python
-numbered = [
-    specification.__replace__(identifier=f"SP{number:02}")
-    for number, specification in enumerate(merged.specifications, start=1)
-]
-merged = merged.__replace__(specifications=numbered)
-```
+decide whether it is the same specification or needs another identifier. Do not simply number all of them
+again, because other documents may refer to them.
 
 ## Check a file with the IDS-Audit-tool
 
@@ -339,8 +403,10 @@ A file that is read and written again contains the same data, except for:
 - **Repeated elements** that may occur only once. The first one counts.
 - **Comments, processing instructions and a `DOCTYPE`.**
 - **Characters that XML does not allow.**
+- **Elements that only a draft of IDS has.** The library reads a file that names no version as 1.0. If it is a
+  draft, `notices` reports the values that are not where 1.0 has them as missing.
 
-`notices` does not report this, because it checks the document and not the file.
+`notices` does not report what was lost, because it checks the document and not the file.
 
 The form of the file can change without a change of the data:
 
@@ -352,7 +418,8 @@ The form of the file can change without a change of the data:
 
 ## Errors
 
-`from_xml` and `to_xml` raise an `ids.Error`, which is a `ValueError`. Its text names the place:
+`from_xml` and `to_xml` raise an `ids.Error`, which is a `ValueError`. Its text names the field that cannot be
+written, or the line if the XML is damaged:
 
 ```python
 try:
@@ -364,14 +431,15 @@ except ids.Error as error:
 `from_xml` fails if
 
 - the file is truncated, is not XML or is nested too deeply
+- a quote in an attribute is not escaped, so that the rest of its text is unclear
 - its encoding is unknown or wrong
 - the root element is not `ids` in the namespace of IDS
 - it names another version of IDS than 1.0 ([versions](ids/README.md#versions))
 
-`to_xml` fails only if XML cannot represent the content: for control characters, an IFC version that is
+`to_xml` fails only if XML cannot represent the content: for most control characters, an IFC version that is
 not one word, and a `usage` that is neither one of the three texts nor two words.
 
-A value of a wrong type, such as `data_type=5`, is a `TypeError`, as in any Python class.
+A value of a wrong type, such as `data_type=5`, is a `TypeError`.
 
 ## Python details
 
@@ -444,7 +512,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 `edit` and `find_all` exist as methods of `Document` and as free functions, which also work on a part of a
 document. Where Python takes the content of a `Facet`, Rust needs the variant, e.g.
-`Facet::Entity(entity)`. A text or a `Restriction` becomes a `Value` with `into()`.
+`Facet::Entity(entity)`. A `&str` or a `Restriction` becomes a `Value` with `into()`.
 
 The [documentation of the crate](../crates/bimrails-ids/src/lib.rs) contains an example that writes a
 specification. For the full Rust documentation, run `cargo doc --open -p bimrails-ids` in the

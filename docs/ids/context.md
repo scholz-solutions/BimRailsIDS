@@ -19,8 +19,10 @@ UK BIM Framework. Where IDS fits in is our reading:
 | Review and authorisation (5.7.2) | contractor | checks the model |
 | Review and acceptance (5.7.4) | client | checks the model with the same file |
 
-`milestone` applies to a whole file. If a client wants different information at each milestone, one file per
-milestone therefore suggests itself.
+`milestone` applies to a whole file. If a client wants different information at each milestone, it needs one file
+for each. The British Department for Education publishes its
+[requirements](https://github.com/DFE-EducationEstates/InformationModelAssurance) like this, for three stages of a
+project.
 
 ## What the files are used for
 
@@ -31,13 +33,13 @@ keeps things out:
 | --- | --- | --- |
 | minimum content | There is [at least one fire door](https://helpcenter.bimcollab.com/articles/327351). | a required specification |
 | minimum information | External load-bearing walls [have a fire rating](https://github.com/buildingSMART/IDS/blob/development/Documentation/UserManual/specifications.md). | requirements |
-| excluded content | There are [no objects without a class](https://helpcenter.bimcollab.com/articles/327351) (`IFCBUILDINGELEMENTPROXY`). | a prohibited specification |
+| excluded content | There are [no generic elements](https://helpcenter.bimcollab.com/articles/327351) (`IFCBUILDINGELEMENTPROXY`). | a prohibited specification |
 | division of work | The structural model has no doors, because they are in the model of the architect. | one file for each model, with a prohibited specification for the classes of the others |
 
 The last use is our reading. The German federal building authorities divide a building into
 [models of the disciplines](https://bundesbau.de/fileadmin/user_upload/BIM_Roadmap/bbau_ah_modellierungsvorgaben_231107_zh.pdf)
 (PDF, table 2), but do not mention IDS there. IDS has no rule for "only these classes", so a file has to list
-the classes that are not allowed. The [example](../../examples/family_house/README.md) shows this.
+the classes that are not allowed. We have not found this use in published files of clients. The [example](../../examples/family_house/README.md) shows this.
 
 ## Related documents and standards
 
@@ -52,9 +54,9 @@ the classes that are not allowed. The [example](../../examples/family_house/READ
 | bSDD | the buildingSMART Data Dictionary, a service with definitions of classes and properties | `uri` can refer to a definition. A checker [does not use it](https://github.com/buildingSMART/IDS/blob/development/Documentation/UserManual/classification-facet.md). |
 | BCF | a format for messages about a model | A checker may save its results in it, but [IDS does not say how](https://github.com/buildingSMART/IDS/blob/development/Documentation/ImplementersDocumentation/developer-guide.md#checking-ids-against-ifc). |
 
-IDS is a standard of buildingSMART and not of ISO. A participant of the standardisation wrote in the
-[forum](https://forums.buildingsmart.org/t/iso-7817-3-under-development-and-ids/5533) in 2024 that it is
-"outside of ISO (for now?)". We found nothing newer.
+IDS is a standard of buildingSMART and not of ISO. In June 2024, buildingSMART
+[wrote](https://github.com/buildingSMART/IDS/releases/tag/v1.0.0) that there are talks to publish it as a standard of
+CEN or ISO. We found nothing newer.
 
 An IDS file is no contract. We found no source that gives it legal force, so the parties have to agree
 on it, for example as an annex to the EIR (our reading).
@@ -64,13 +66,13 @@ on it, for example as an annex to the EIR (our reading).
 ### Federal buildings and the BIM-Portal
 
 - For federal buildings, the client attaches a catalogue of information requirements to the AIA. It is
-  ordered by service phases and use cases, and rules for checks are derived from it
+  ordered by service phases and use cases, and rules for checks can be derived from it
   ([concept, PDF](https://fib-bund.de/Inhalt/Themen/BIM_fuer_Bundesbauten/BIM_AH_LOIN-Konzept.pdf)).
 - The BIM-Portal of the federal government exports IDS
   [since version 3.4.3](https://www.bimdeutschland.de/ifc-43-der-offene-standard-fuer-infrastruktur) of April 2025.
   Its export into `milestone` and `purpose` is
   [experimental](https://www.bimdeutschland.de/release-note-3110-flexibler-arbeiten-einfacher-exportieren) and off by
-  default, because it may cause errors in a validation. We do not know which version of IDS it writes.
+  default, and the portal warns of possible errors in a validation. We do not know which version of IDS it writes.
 
 ### Service phases of the HOAI
 
@@ -103,6 +105,7 @@ We found no country with a general duty to use IDS. These authorities work with 
 | Where | Use |
 | --- | --- |
 | Finland | The project RAVA3.5 publishes [national rules for building permits](http://rava3pro.fi/) as an IDS file, in the version 3.5.3 of 30 June 2026. |
+| United Kingdom | The Department for Education publishes [files for school buildings](https://github.com/DFE-EducationEstates/InformationModelAssurance), one for each of three project stages (June 2026). |
 | Vienna | The requirements for digital building permits are [also an IDS file](https://ucm.buildingsmart.org/use-case-details/3297/en). It is a pilot operation (October 2025). |
 | North Rhine-Westphalia | A study with real projects [checked models with IDS](https://www.bsdplus.de/news/nrw-zeigt-bim-gestuetzter-bauantrag-funktioniert-in-der-praxis.html) before the building application. |
 | Netherlands | A [plan for pilots](https://omgevingsweb.nl/wp-content/uploads/2026/02/1099024.pdf) (PDF, November 2025) asks whether cities can check building applications with an IDS file of Rotterdam. |

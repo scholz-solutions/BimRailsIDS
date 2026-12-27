@@ -1,4 +1,4 @@
-//! The `#[ids(...)]` annotations of types, fields and variants, and the table entries made
+//! The `#[ids(...)]` annotations of fields and variants, and the table entries made
 //! from them: a `crate::rules::Member` for the meaning and a `crate::xml::binding::Binding`
 //! for the location in the XML.
 
@@ -11,7 +11,7 @@ use syn::spanned::Spanned;
 
 use crate::condition::{Cond, valued};
 
-/// The annotations of a type.
+/// A type of the model, which has no annotations of its own.
 #[derive(FromDeriveInput)]
 #[darling(attributes(ids), supports(struct_named, enum_unit, enum_newtype))]
 pub(crate) struct Container {
@@ -27,10 +27,12 @@ pub(crate) struct Field {
     pub(crate) ty: syn::Type,
     /// Elements that lead to the value, e.g. `info`, `requirements/@description` or
     /// `@name`. With `*`, the values are the children, named by their variants. The text of
-    /// several attributes, e.g. `@minOccurs @maxOccurs`, is separated by spaces.
+    /// several attributes, e.g. `@minOccurs @maxOccurs`, is separated by spaces, and a missing
+    /// one counts as `1`.
     path: Option<String>,
     /// Name for the use of the value here, e.g. `requirements`. Conditions inside the value
-    /// test it with `@requirements`.
+    /// test it with `@requirements`. Nothing checks it, so a condition with a misspelt role
+    /// never holds.
     role: Option<String>,
     /// The attribute holds several values, separated by spaces.
     list: Flag,
@@ -40,7 +42,8 @@ pub(crate) struct Field {
     forbidden: Option<String>,
     /// Without this field, the file is wrong; optionally only under a condition.
     required: Option<Override<String>>,
-    /// The allowed texts, separated by spaces, if they are not all of the value list.
+    /// The allowed texts, separated by spaces, if they are not all of the value list. Nothing
+    /// checks that the value list has them.
     values: Option<String>,
     /// How the text has to look, e.g. `date`: a variant of `crate::format::Format`.
     format: Option<String>,
@@ -113,7 +116,7 @@ impl Field {
         let binding = quote! {
             path: #path,
             is_sorted: #is_sorted,
-            variants: || <#value as crate::xml::binding::Bindings>::BINDINGS,
+            variants: <#value as crate::xml::binding::Bindings>::BINDINGS,
         };
         Ok(Entry { member, binding })
     }
@@ -194,7 +197,7 @@ impl Variant {
         let binding = quote! {
             path: #path,
             is_sorted: false,
-            variants: || &[],
+            variants: &[],
         };
         Ok(Entry { member, binding })
     }
