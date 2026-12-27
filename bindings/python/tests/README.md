@@ -92,9 +92,10 @@ the maximum. If they disagree about one, the test does not use it.
 
 ### A reviewer is asked about every value
 
-An invented source is passed to `notices` and gets each value and data type in the file exactly once, with its
-field, facet and specification. lxml reads the values from the file. The objections of the source are
-added to the other notices and lead to the right places, and its exceptions are passed on.
+An invented reviewer is passed to `notices` and gets each value and data type in the file exactly
+once, with its field, facet and specification. lxml reads the values from the file. The
+objections are added to the other notices, and their paths lead to the text, field and facet that
+the reviewer was asked about. If it raises an exception, so does `notices`.
 
 ### What XML cannot contain is an error
 
@@ -113,8 +114,8 @@ document or only in one specification or facet, and changes nothing else. The te
 ### Documents behave like values
 
 A copy, a pickled document and one made from its fields or its printed form are equal to the
-original. The same is true for notices and the entries of a catalogue. A document cannot be changed in place, and `__replace__` changes only the given
-field.
+original. The same is true for notices and the entries of a catalogue. A document cannot be changed
+in place, and `__replace__` changes only the given field.
 
 ### Mistakes in the code raise a type error
 
@@ -125,8 +126,8 @@ An unknown field, a value of a wrong type and a class that is not part of the mo
 
 - **Whether a field has the right name.** The schema says what is allowed, not what it means.
 - **Whether a model meets the document.** The library does not check models.
-- **Names of IFC**, such as classes and property sets. The library does not know them. A source of another
-  package or a program such as the IDS-Audit-tool has to check them.
+- **Names of IFC**, such as classes and property sets. The library does not know them. A
+  reviewer or a program such as the IDS-Audit-tool has to check them.
 - **Catalogues.** The library defines the methods but does not call them.
 - **Restrictions beyond the documentation of IDS**, such as `xs:totalDigits`. The library
   ignores them.

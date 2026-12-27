@@ -96,8 +96,8 @@ def _values(facet: etree._Element) -> list[tuple[str, str]]:
     return values
 
 
-class _Source:
-    """Knows some wrong texts, and remembers the questions."""
+class _Reviewer:
+    """Objects to some texts, and remembers the questions."""
 
     def __init__(self, wrong: set[str], answer: Callable[[str], object]) -> None:
         self.wrong = wrong
@@ -115,8 +115,8 @@ class _Source:
 def test_a_reviewer_is_asked_about_every_value(data: st.DataObject):
     document = in_order(data.draw(right()))
     note(document)
-    source = _Source(set(), str)
-    assert document.notices(source) == document.notices()
+    reviewer = _Reviewer(set(), str)
+    assert document.notices(reviewer) == document.notices()
 
     # It gets each value with its place.
     expected: Counter[object] = Counter()
@@ -128,29 +128,32 @@ def test_a_reviewer_is_asked_about_every_value(data: st.DataObject):
         for facet, part in zip(facets, parts, strict=True):
             expected.update((*it, facet, specification) for it in _values(part))
     fields = {*VALUES.values(), "entity.name", "entity.predefined_type", "data_type"}
-    assert Counter(it for it in source.questions if it[1] in fields) == expected
+    assert Counter(it for it in reviewer.questions if it[1] in fields) == expected
 
-    # Its objections are added to the other notices.
-    texts = sorted({text for text, *_ in source.questions})
+    # Its objections are added to the other notices, and lead to what it was asked about.
+    texts = sorted({text for text, *_ in reviewer.questions})
     assume(texts)  # A material can be empty.
     wrong = data.draw(st.sets(st.sampled_from(texts), min_size=1))
-    source = _Source(wrong, "not {}".format)
-    notices = document.notices(source)
+    reviewer = _Reviewer(wrong, "not {}".format)
+    notices = document.notices(reviewer)
     objections = [it for it in notices if it.kind == "objection"]
     rest = tuple(it for it in notices if it not in objections)
     assert rest == document.notices()
-    assert [it.text for it in objections] == [
-        f"not {text}" for text, *_ in source.questions if text in wrong
-    ]
-    for it in objections:
+    questions = [it for it in reviewer.questions if it[0] in wrong]
+    for it, (text, field, facet, _) in zip(objections, questions, strict=True):
+        assert it.text == f"not {text}"
         value = _field(document, it.path)
-        value = value.value if isinstance(value, Value) else value
-        assert it.text == f"not {value}"
+        assert text == (value.value if isinstance(value, Value) else value)
+        place = re.fullmatch(r"(\w+\[\d+\]\.\w+\[\d+\])\.(.+)", it.path)
+        assert place
+        assert _field(document, place[1]) == facet
+        names = re.sub(r"\[\d+\]", "", place[2])
+        assert names.removesuffix(".enumerations.value") == field
 
-    # Its errors are passed on.
+    # Its exceptions are passed on.
     with pytest.raises(ZeroDivisionError):
-        document.notices(_Source(wrong, lambda _: 1 / 0))
-    for mistake in [_Source(wrong, len), object()]:
+        document.notices(_Reviewer(wrong, lambda _: 1 / 0))
+    for mistake in [_Reviewer(wrong, len), object()]:
         with pytest.raises(TypeError):
             document.notices(mistake)  # ty: ignore[invalid-argument-type]
 

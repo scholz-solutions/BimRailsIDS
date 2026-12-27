@@ -10,7 +10,7 @@ functions. The [documentation of the standard](ids/README.md) explains the terms
 - [Usage of a specification](#usage-of-a-specification)
 - [Cardinality of a requirement](#cardinality-of-a-requirement)
 - [See what is missing or wrong](#see-what-is-missing-or-wrong)
-- [Check values with a source](#check-values-with-a-source)
+- [Check values with a reviewer](#check-values-with-a-reviewer)
 - [Look something up in a catalogue](#look-something-up-in-a-catalogue)
 - [From a table and back](#from-a-table-and-back)
 - [Merge files](#merge-files)
@@ -204,7 +204,7 @@ All values are `str`, also numbers, exactly as in the file:
   e.g. metres. A file cannot name another unit, so convert the values before.
 
 `notices` checks how a value is written only in a restriction. For a single value such as `0,25`, use
-[a source](#check-values-with-a-source) or the [IDS-Audit-tool](#check-a-file-with-the-ids-audit-tool).
+[a reviewer](#check-values-with-a-reviewer) or the [IDS-Audit-tool](#check-a-file-with-the-ids-audit-tool).
 
 A pattern is a regular expression of XML Schema. It always applies to the whole value, and it differs
 from those of Python: it has no lookahead, no lazy quantifiers such as `.*?` and no groups such as
@@ -289,19 +289,19 @@ documentation. It works on the document, not on the XML, and changes nothing. A 
 | `malformed` | The value is not written as it has to be, e.g. a date as `31.12.2026`. |
 | `not allowed` | IDS does not allow the value here, or it contradicts another one, e.g. a minimum above the maximum. |
 | `repeated` | Two specifications have the same identifier. The file is valid, but programs may confuse them. |
-| `objection` | [A source](#check-values-with-a-source) that you have passed to `notices` objects to the value. The file is valid. |
+| `objection` | [A reviewer](#check-values-with-a-reviewer) that you have passed to `notices` objects to the value. |
 
 If there are no notices or only those of the kinds `repeated` and `objection`, the file is valid by the schema.
-This does not mean that a specification makes sense for IFC: whether a class, property or data type exists, and
-whether a value fits its data type, only a source can tell.
+This does not mean that a specification makes sense for IFC. On its own, `notices` does not check whether a
+class, property or data type exists, or whether a value fits its data type.
 [Rules outside of the schema](ids/structure.md#rules-outside-of-the-schema) lists what `notices`
 checks and what it does not.
 
-## Check values with a source
+## Check values with a reviewer
 
 `notices` only knows the rules of IDS. A `Reviewer` adds other knowledge, e.g. the content of IFC or the names
 that a company has agreed on. It is an object with one method, which returns what speaks against a text, or
-`None` if the text is right or the source does not know. This one uses the tables of
+`None` if the text is right or the reviewer does not know. This one uses the tables of
 [IfcOpenShell](https://docs.ifcopenshell.org), which has to be installed:
 
 ```python
@@ -313,6 +313,8 @@ import ifcopenshell.util.pset
 @cache
 def standard_sets(version: str) -> dict[str, set[str]]:
     """The property sets of a version of IFC, each with the names of its properties."""
+    if version not in {"IFC2X3", "IFC4", "IFC4X3_ADD2"}:
+        return {}  # A file can contain any text here.
     template = ifcopenshell.util.pset.get_template(version.removesuffix("_ADD2"))
     return {
         it.Name: {prop.Name for prop in it.HasPropertyTemplates or ()}
@@ -329,7 +331,8 @@ class IfcReviewer:
             return None
         prop = facet.value
         if field == "value" and prop.data_type == "IFCBOOLEAN":
-            return None if text in {"true", "false"} else "must be `true` or `false`"
+            is_right = text in {"true", "false", "0", "1"}
+            return None if is_right else "must be `true` or `false`"
         if field == "name" and isinstance(prop.property_set, ids.Value.Simple):
             name = prop.property_set.value
             for version in specification.ifc_versions:
@@ -347,29 +350,34 @@ The library asks about each text in a facet, except for fields that IDS does not
 
 | Argument | Content |
 | --- | --- |
-| `text` | a single value, one of the `enumerations` of a restriction, or another text such as a data type |
+| `text` | a single value, one of the `enumerations` of a restriction, or any other text of the facet, also `data_type`, `cardinality`, `uri` and `instructions` |
 | `field` | the field of the facet, e.g. `property_set`, or `entity.name` in a `PartOf`; for the other fields of a restriction with their names, e.g. `value.base` |
 | `facet` | the facet with the text |
 | `specification` | the specification with the facet, for the versions of IFC and the class |
 
-An objection becomes a notice of the kind `objection`. Return `None` for all that the source does not know. An
-objection to it would be wrong for every property set of a company, for example.
+An objection becomes a notice of the kind `objection`. Look at `field` first, and return `None` for all fields
+that the reviewer does not check. Also return `None` for names that it does not know: a company can define its own
+property sets, for example.
 
-`notices` asks one question after another and waits for each answer. If the source is a service on the
-internet, load the data before, or keep what it has answered. Exceptions of the source are passed on.
+`notices` asks one question after another and waits for each answer. If the data comes from a service on the
+internet, load it before, or keep what the service has answered. If the reviewer raises an exception, so does
+`notices`.
 
 ## Look something up in a catalogue
 
 An editor should offer people what they can choose from, instead of an empty text field. A `Catalogue` provides
-this. It can stand for a dictionary of the
-[bSDD](https://github.com/buildingSMART/bSDD/blob/master/Documentation/bSDD%20API.md), for the content of IFC or
-for the catalogue of a company. The library defines only the two methods, so that every editor can work with
-every source. It contains no source and never calls one.
+this, e.g. from a dictionary of the
+[bSDD](https://github.com/buildingSMART/bSDD/blob/master/Documentation/bSDD%20API.md), the content of IFC or the
+standards of a company. The library defines only the two methods, so that every editor can work with every
+catalogue. It contains no catalogue and never calls one.
 
 | Method | Returns |
 | --- | --- |
 | `search(text)` | the entries that fit what a person has typed, the best ones first |
-| `details(entry)` | the entry with all that the source knows about it |
+| `details(entry)` | the entry with all that is known about it |
+
+If the catalogue cannot be read, e.g. without a connection, they raise an exception, and the editor has to handle
+it.
 
 A `CatalogueEntry` contains what a person has to know, and the `facet` for the document. This catalogue has the
 walls of a company:
@@ -379,13 +387,13 @@ from collections.abc import Sequence
 
 
 class Walls:
-    ROWS = {"331.10": "Fire wall", "331.20": "Shear wall"}
+    ROWS = {"W-10": "Fire wall", "W-20": "Shear wall"}
 
     def search(self, text: str) -> Sequence[ids.CatalogueEntry]:
         return [
             ids.CatalogueEntry(
                 name=name,
-                facet=ids.Classification(system="DIN 276", value=code),
+                facet=ids.Classification(system="Example Ltd", value=code),
                 ifc_classes=["IFCWALL"],
             )
             for code, name in self.ROWS.items()
@@ -411,15 +419,18 @@ specification = ids.Specification(
 )
 ```
 
-For a source in the bSDD, buildingSMART describes
+`ifc_classes` helps an editor to offer only what fits the class of a specification, or to add an `Entity` to the
+applicability.
+
+For a catalogue from the bSDD, buildingSMART describes
 [which of its fields belong where in IDS](https://github.com/buildingSMART/bSDD/blob/master/Documentation/bSDD-IFC%20documentation.md).
 Note:
 
-- The address of an entry goes into the `uri` of the facet. The applicability does not allow it: remove it there
-  with `__replace__(uri=None)`.
-- The bSDD has no exact IFC data types. For `IfcWall`, it named another one than the property sets of IFC for
-  most properties in our comparison in December 2026, e.g. `IfcText` for `FireRating` instead of `IfcLabel`. Leave
-  `data_type` empty, and let the person or another source add it.
+- The address of an entry goes into the `uri` of its classification, material or property. The applicability does
+  not allow it: use `entry.facet.value.__replace__(uri=None)` there.
+- Do not copy the `ifcDataType` of the bSDD to `data_type`. In the dictionary of IFC, it only repeats the general
+  type of the property: `FireRating` has `IfcText` there because it is a text, but IFC uses `IfcLabel`. Leave
+  `data_type` empty, and let a person add it.
 - Each dictionary has its own license. Many reserve all rights.
 
 ## From a table and back
@@ -596,7 +607,8 @@ Reading a field copies its value. In a loop, store large values such as `documen
 variable.
 
 `from_xml`, `to_xml` and `notices` release the GIL, so other threads can run in the meantime. `edit`,
-`find_all`, `__replace__` and `notices` with a source do not. In `asyncio`, use a thread to avoid blocking the event loop:
+`find_all`, `__replace__` and `notices` with a reviewer do not. In `asyncio`, use a thread to avoid blocking
+the event loop:
 
 ```python
 import asyncio
@@ -641,8 +653,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 document. Where Python takes the content of a `Facet`, Rust needs the variant, e.g.
 `Facet::Entity(entity)`. A `&str` or a `Restriction` becomes a `Value` with `into()`.
 
-`Document::notices_with` takes a `Reviewer`. The methods of a `Catalogue` return a `Result`, because Rust has
-no exceptions.
+`Document::notices_with` takes a `Reviewer`. It and the methods of both traits return a `Result`, where Python
+raises exceptions.
 
 The [documentation of the crate](../crates/bimrails-ids/src/lib.rs) contains an example that writes a
 specification. For the full Rust documentation, run `cargo doc --open -p bimrails-ids` in the

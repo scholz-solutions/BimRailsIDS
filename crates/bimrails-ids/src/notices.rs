@@ -1,10 +1,12 @@
 //! What a person should know about a document: what is missing or wrong in it.
 //!
 //! The rules for the fields are annotations of the model. Only those for the values of a
-//! restriction are here, because they depend on its base.
+//! restriction are here, because they depend on its base. Knowledge beyond IDS comes from a
+//! [`Reviewer`].
 
 use std::any::Any;
 use std::collections::HashMap;
+use std::error::Error;
 use std::fmt;
 
 use crate::format::{Format, is_xml_char};
@@ -38,7 +40,7 @@ pub enum NoticeKind {
     NotAllowed,
     /// Another part has the same identifier. The file is valid, but programs may confuse them.
     Repeated,
-    /// A [`Reviewer`] objects to the value. The file is valid.
+    /// A [`Reviewer`] objects to the value.
     Objection,
 }
 
@@ -62,27 +64,33 @@ impl fmt::Display for Notice {
     }
 }
 
-/// The port for a source that knows more than the rules of IDS, e.g. the classes, properties
+/// The port for a check that knows more than the rules of IDS, e.g. the classes, properties
 /// and data types of IFC or the names that a company has agreed on.
 ///
-/// Other crates implement it. The library itself contains no source.
+/// Other crates implement it. The library itself contains no reviewer.
 pub trait Reviewer {
-    /// Returns what speaks against a text in a facet, for a person, or nothing if the
-    /// text is right or the source does not know.
+    /// Returns what speaks against a text in a facet, for a person, or `None` if the text is
+    /// right or the reviewer does not know.
     ///
-    /// `field` is the field of the facet, e.g. `property_set`, or `entity.name` in a
-    /// [`PartOf`](crate::model::PartOf). The allowed values of a restriction are asked about
-    /// one by one, each like a single value. For its other fields, `field` contains their
-    /// names, e.g. `value.base`.
+    /// The text can be any one in the facet, also a `data_type`, `cardinality`, `uri` or
+    /// `instructions`. `field` says which: it is the field of the facet, e.g. `property_set`,
+    /// or `entity.name` in a [`PartOf`](crate::model::PartOf). The allowed values of a
+    /// restriction are asked about one by one, each like a single value. For its other fields,
+    /// `field` contains their names, e.g. `value.base`.
     ///
-    /// The specification names the versions of IFC, and its applicability the class.
+    /// The specification names the versions of IFC, and an [`Entity`](crate::model::Entity) in
+    /// its applicability the class.
+    ///
+    /// # Errors
+    ///
+    /// The reviewer cannot answer, e.g. because its data cannot be read.
     fn objection(
         &self,
         text: &str,
         field: &str,
         facet: &Facet,
         specification: &Specification,
-    ) -> Option<String>;
+    ) -> Result<Option<String>, Box<dyn Error + Send + Sync>>;
 }
 
 impl Document {
@@ -108,7 +116,7 @@ impl Document {
     /// ```
     #[must_use]
     pub fn notices(&self) -> Vec<Notice> {
-        self.search(None)
+        self.search(None).notices
     }
 
     /// Returns the same as [`notices`](Self::notices) and the objections of a reviewer.
@@ -116,9 +124,15 @@ impl Document {
     /// The reviewer is asked about each text in a facet, except for fields that IDS does not
     /// allow there. Its objections are of the kind [`NoticeKind::Objection`].
     ///
+    /// # Errors
+    ///
+    /// The first error of the reviewer. It is not asked again after it.
+    ///
     /// # Examples
     ///
     /// ```
+    /// use std::error::Error;
+    ///
     /// use bimrails_ids::model::{Facet, Specification};
     /// use bimrails_ids::{Document, Reviewer};
     ///
@@ -132,34 +146,39 @@ impl Document {
     ///         field: &str,
     ///         facet: &Facet,
     ///         _: &Specification,
-    ///     ) -> Option<String> {
+    ///     ) -> Result<Option<String>, Box<dyn Error + Send + Sync>> {
     ///         let is_name = matches!(facet, Facet::Material(_)) && field == "value";
     ///         let is_known = self.0.iter().any(|name| name == text);
-    ///         (is_name && !is_known).then(|| format!("we have no material `{text}`"))
+    ///         Ok((is_name && !is_known).then(|| format!("we have no material `{text}`")))
     ///     }
     /// }
     ///
-    /// fn print(document: &Document) {
-    ///     for notice in document.notices_with(&Materials(vec!["concrete".to_owned()])) {
+    /// fn print(document: &Document) -> Result<(), Box<dyn Error + Send + Sync>> {
+    ///     for notice in document.notices_with(&Materials(vec!["concrete".to_owned()]))? {
     ///         println!("{notice}");
     ///     }
+    ///     Ok(())
     /// }
     /// ```
-    #[must_use]
-    pub fn notices_with(&self, reviewer: &dyn Reviewer) -> Vec<Notice> {
-        self.search(Some(reviewer))
+    pub fn notices_with(
+        &self,
+        reviewer: &dyn Reviewer,
+    ) -> Result<Vec<Notice>, Box<dyn Error + Send + Sync>> {
+        let search = self.search(Some(reviewer));
+        search.failure.map_or(Ok(search.notices), Err)
     }
 
-    fn search(&self, reviewer: Option<&dyn Reviewer>) -> Vec<Notice> {
+    fn search<'a>(&'a self, reviewer: Option<&'a dyn Reviewer>) -> Search<'a> {
         let mut search = Search {
             notices: Vec::new(),
             names: HashMap::new(),
             reviewer,
+            failure: None,
             specification: None,
             facet: None,
         };
         search.node(self, &Path::Document, &Cx::default());
-        search.notices
+        search
     }
 }
 
@@ -168,7 +187,9 @@ struct Search<'a> {
     notices: Vec<Notice>,
     /// The texts that should be unique, with the path of the first part that has it.
     names: HashMap<&'a str, String>,
+    /// The reviewer, until it fails.
     reviewer: Option<&'a dyn Reviewer>,
+    failure: Option<Box<dyn Error + Send + Sync>>,
     /// The current specification.
     specification: Option<&'a Specification>,
     /// The current facet, and how many names its path has.
@@ -276,8 +297,13 @@ impl<'a> Search<'a> {
             .strip_suffix(&["enumerations", "value"])
             .unwrap_or(field);
         let field = field.join(".");
-        if let Some(text) = reviewer.objection(text, &field, facet, specification) {
-            self.add(path, NoticeKind::Objection, text);
+        match reviewer.objection(text, &field, facet, specification) {
+            Ok(None) => {}
+            Ok(Some(text)) => self.add(path, NoticeKind::Objection, text),
+            Err(error) => {
+                self.reviewer = None;
+                self.failure = Some(error);
+            }
         }
     }
 

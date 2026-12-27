@@ -65,8 +65,8 @@ tests, `ROWS` in `ids_rules.py` and `FACETS` in `ids_drafts.py` list the facets.
   and its name.
 - If it is neither, it needs code in `notices`. So far, this is only the case for the limits of a
   restriction, whose form depends on `base` and which must not contradict each other.
-- If it depends on the content of IFC or of another source, it belongs in a `Reviewer` outside of this
-  repository ([why](#sources-stay-outside)).
+- If it depends on knowledge outside of IDS, e.g. on the content of IFC, it belongs in a `Reviewer` outside of
+  this repository ([why](#catalogues-and-reviewers-stay-outside)).
 
 Add the rule to the [list](ids/structure.md#rules-outside-of-the-schema) with its source, and to
 [`ids_rules.py`](../bindings/python/tests/ids_rules.py), with which the tests check `notices`.
@@ -142,29 +142,27 @@ as `fixed`. The developer guide excludes the first two, and the table in
 [DataTypes.md](https://github.com/buildingSMART/IDS/blob/development/Documentation/ImplementersDocumentation/DataTypes.md)
 does not contain `whiteSpace`. The model has no fields for them. `from_xml` ignores them.
 
-### Sources stay outside
+### Catalogues and reviewers stay outside
 
 The library neither reads IFC files nor checks models. Knowledge that helps to write a good IDS file is
 welcome, e.g. which property sets IFC has or which codes a classification has, but it comes from other packages.
-The library defines two ports for them and contains no list, no adapter and no access to the network:
+The library defines two ports for them. It contains no list, no implementation of a port and no access to the
+network.
 
 | Port | Question | Who asks |
 | --- | --- | --- |
 | `Reviewer` | What speaks against this text in this place? | `notices` |
 | `Catalogue` | What is there for this name, and what belongs to it? | the editor that uses the library |
 
-- **Why outside:** such data changes with every version of its source, has its own license, and sources disagree.
-  In our comparison, IfcOpenShell and the IDS-Audit-tool did not object to the same files. The user of the library
-  has to choose.
-- **Why two:** they have different users with different needs. `notices` asks about thousands of texts and needs
-  only an objection. A person searches for a name and needs its definition and its address. A list of allowed
-  values serves neither: some dictionaries of the bSDD have more than ten thousand classes.
+- **Why outside:** such data has its own versions and its own license. Checks also differ: the IDS-Audit-tool,
+  for example, checks the names of the `Pset_` sets but not those of the `Qto_` sets. The user of the library has to
+  choose.
+- **Why two:** they have different users with different needs. `notices` asks about each text in the facets and
+  needs only an objection. A person searches for a name and needs its definition and its address.
 - **Why no more:** searching and reading the details belong together, because the same person needs the details
-  of what the search has found. A source can implement both ports.
+  of what the search has found. A class can implement both ports.
 - **Why the library does not call `Catalogue`:** it has no user interface. The port is an agreement, so that every
-  editor can work with every source. Its entries contain a `Facet` of the model, so there is no second model.
-- **Why the library does not look for installed sources:** the caller passes the source, and nothing needs more so
-  far.
+  editor can work with every catalogue. Its entries contain a `Facet` of the model, so there is no second model.
 
 ### Patterns
 
@@ -209,20 +207,20 @@ and is therefore not in this repository. The tests download it.
 ## Breaking changes
 
 A new field or variant in the model is a breaking change, like a changed or removed name, because Rust
-users construct its structs and match its enums. So is a new method or parameter of a port, because other
-packages implement it. `NoticeKind` is `#[non_exhaustive]`, so a new kind of
-notice breaks nobody.
+users construct its structs and match its enums. So is a new field of `CatalogueEntry` or a new method or
+parameter of a port, because other packages construct or implement them. `NoticeKind` is `#[non_exhaustive]`, so a
+new kind of notice breaks nobody.
 
 ## Python bindings
 
 The library does not depend on Python. In `bindings/python`:
 
-- `build.rs` reads the source code of the library. It generates a Python class for each type of the model,
-  except for the value lists, which are `str`, for the entries of a catalogue, and the module that contains them.
+- `build.rs` reads the source code of the library. It generates a Python class for each type of the model
+  and for the entries of a catalogue, and the module that contains them. The value lists are `str`.
 - `src/bridge.rs` converts values between Rust and Python.
-- `python/bimrails_ids/__init__.py` contains the ports as protocols. An adapter in `src/document.rs` makes a
-  Python object a `Reviewer`.
-- `src/document.rs` wraps the methods of a document, `src/functions.rs` the free functions.
+- `python/bimrails_ids/__init__.py` contains the ports as protocols.
+- `src/document.rs` wraps the methods of a document and makes a Python object a `Reviewer`. `src/functions.rs`
+  wraps the free functions.
 - `_core.pyi` is generated from the compiled module by `just stubs`. CI fails if it is out of date.
 
 Python objects are immutable because PyO3 copies a field when it is read. With mutable objects, a

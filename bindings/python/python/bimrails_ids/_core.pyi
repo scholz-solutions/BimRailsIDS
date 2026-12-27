@@ -79,8 +79,9 @@ class CatalogueEntry:
     @property
     def facet(self, /) -> Facet:
         """
-        The facet for a document. If the source has an address for the entry, it is the `uri`
-        of the facet. The applicability allows no `uri`, so remove it there.
+        The facet for a document. If the entry has an address, it is the `uri` of the
+        classification, material or property. The applicability allows no `uri`, so remove it
+        there.
         """
     @property
     def ifc_classes(self, /) -> tuple[str, ...]:
@@ -95,8 +96,8 @@ class CatalogueEntry:
     @property
     def requirements(self, /) -> tuple[CatalogueEntry, ...]:
         """
-        What such objects need according to the source, e.g. the properties of a class. The
-        facets can be used as requirements.
+        What such objects need, e.g. the properties of a class. The facets can be used as
+        requirements. These entries usually have no requirements of their own.
         """
 
 @final
@@ -204,9 +205,9 @@ class Document:
         example as a draft.
 
         Args:
-            reviewer: A source that knows more, e.g. the content of IFC. It is asked about each
+            reviewer: A check that knows more, e.g. the content of IFC. It is asked about each
                 text in a facet, except for fields that IDS does not allow there. Its objections
-                are of the kind `objection`. An exception of it is passed on.
+                are of the kind `objection`. If it raises an exception, so does this method.
         """
     @property
     def specifications(self, /) -> tuple[Specification, ...]:
@@ -498,7 +499,7 @@ class Notice:
         - `not allowed`: IDS does not allow the value here
         - `repeated`: another part has the same identifier. The file is valid, but programs may
           confuse them.
-        - `objection`: a `Reviewer` objects to the value. The file is valid.
+        - `objection`: a `Reviewer` objects to the value
         """
     @property
     def path(self, /) -> str:

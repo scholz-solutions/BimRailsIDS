@@ -7,7 +7,7 @@
 //! [`Document::notices`] says what is missing or wrong. The library neither reads IFC files nor
 //! checks models. It contains no lists of the classes, properties and data types of IFC, but
 //! other crates can provide them: a [`Reviewer`] checks values, and in a [`Catalogue`] people
-//! look them up.
+//! look something up.
 //!
 //! # Examples
 //!
