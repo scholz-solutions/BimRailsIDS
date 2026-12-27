@@ -119,9 +119,12 @@ official schema, to prove that the written files are valid.
 
 ### Tolerant reading, strict writing
 
-Files come from many programs. The reader therefore accepts elements in any order and small errors in the
-XML, and it keeps values that IDS does not allow. An error that leaves the content unclear, such as a quote
-in the middle of an attribute, is an `Error`: otherwise a text would be lost and nobody would know. An editor can only help to repair a file that it can open.
+Files come from many programs. The reader therefore accepts elements in any order, ignores unknown ones
+and keeps values that IDS does not allow. An editor can only help to repair a file that it can open.
+
+This is about IDS, not about XML. `quick-xml` parses the XML, and `from_xml` passes its errors on with the
+line. The library does not repair XML and has no code for it. It only uses what `quick-xml` offers: a lone
+`&` in a text and the names of HTML such as `&nbsp;` are accepted.
 
 The writer uses the names, the places and the order of the schema and produces Canonical XML 1.0 with
 indentation, so the same document always gives the same bytes. It fails if XML cannot represent the content.

@@ -63,13 +63,14 @@ ignores them and reads the rest as before.
 
 ### Small errors in the XML are accepted
 
-Not every program writes correct XML. Control characters, a `&` that is not escaped and
-elements in another order do not change what the library reads.
+Elements in another order do not change what the library reads. The XML parser also accepts
+a lone `&` in a text, `--` in a comment and text after the end.
 
 ### A damaged file does no harm
 
-A file that ends too early causes an error, and so does another version such as 0.9.7. Any
-other damage causes an error too, or the rest is read and can be saved.
+A file that ends too early causes an error, and so does another version such as 0.9.7. The
+library does not repair XML: it passes on the errors of the XML parser. Any other damage
+causes an error too, or the rest is read and can be saved.
 
 ## Checking a file
 

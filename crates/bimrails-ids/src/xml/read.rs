@@ -15,13 +15,12 @@ impl Document {
     /// ignored, and missing when the document is written again. If an element that may occur
     /// once is repeated, the first one counts. Values that IDS does not allow are kept.
     ///
-    /// Errors in the XML are accepted if the content is still clear, e.g. control characters,
-    /// which are dropped, or a `&` that is not escaped. Entities that a DOCTYPE defines are
-    /// not resolved: `&name;` stays as it is.
+    /// Errors in the XML are not repaired. Only a lone `&` in a text is accepted. Entities that a
+    /// DOCTYPE defines are not supported.
     ///
     /// # Errors
     ///
-    /// If the file is truncated, is not XML, is not IDS or is nested too deeply, its encoding
+    /// If the file is truncated, is not correct XML, is not IDS or is nested too deeply, its encoding
     /// is unknown or wrong, or its `xsi:schemaLocation` names another version than 1.0.
     pub fn from_xml(data: impl AsRef<[u8]>) -> Result<Self, Error> {
         let root = tree::parse(data.as_ref())?;

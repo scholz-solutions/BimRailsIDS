@@ -22,6 +22,16 @@ from lxml import etree
 
 XML = "http://www.w3.org/XML/1998/namespace"
 
+# What no XML parser accepts inside of an element.
+WRONG_XML = [
+    "&unknown;",
+    "&#0;",
+    '<a b="1" b="2"/>',
+    '<a b="1 & 2"/>',
+    "<a b=1/>",
+    "</a>",
+]
+
 
 def _written(document: Document, schema: Schema) -> bytes:
     """The file of a valid document, after the checks that do not need its source."""
@@ -132,12 +142,12 @@ def test_small_errors_in_the_xml_are_accepted(schema: Schema, data: st.DataObjec
         if node.tag not in LISTS and node.tag != RESTRICTION:
             node[:] = data.draw(st.permutations([*node]))
     damaged = etree.tostring(source, method="c14n").decode()
-    # Without a `;` before the next tag or quote, a `&` cannot start a reference.
-    damaged = re.sub(r"&amp;(?=[^&;<>\"]*[<\"])", "&", damaged)
+    # Without a `;` before the next tag, a `&` cannot start a reference. In an attribute, it is
+    # an error.
+    damaged = re.sub(r"&amp;(?=[^&;<>\"]*<)", "&", damaged)
     ends = [match.start() for match in re.finditer("</", damaged)]
-    errors = st.sampled_from(["\x0b", "&#x1F;", "<!-- a -- b -->"])
     for end in sorted(data.draw(st.sets(st.sampled_from(ends))), reverse=True):
-        damaged = damaged[:end] + data.draw(errors) + damaged[end:]
+        damaged = damaged[:end] + "<!-- a -- b -->" + damaged[end:]
     damaged += data.draw(st.sampled_from(["", "\0", "text"]))
     note(damaged)
     assert Document.from_xml(damaged.encode()) == Document.from_xml(xml.encode())
@@ -173,6 +183,12 @@ def test_a_damaged_file_does_no_harm(schema: Schema, data: st.DataObject):
     at = data.draw(st.sampled_from(quoted))
     with pytest.raises(Error, match=": "):
         Document.from_xml(f'{text[:at]}"{text[at:]}'.encode())
+
+    # The errors of the XML parser are passed on.
+    end = data.draw(st.sampled_from([it.start() for it in re.finditer("</", text)]))
+    wrong = data.draw(st.sampled_from(WRONG_XML))
+    with pytest.raises(Error, match="^XML, line "):
+        Document.from_xml(f"{text[:end]}{wrong}{text[end:]}".encode())
 
     end = start + data.draw(st.integers(0, 20))
     new = data.draw(st.sampled_from([b"", b"<", b">", b"&", b'"', b"\xff", b"9" * 40]))

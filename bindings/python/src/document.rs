@@ -18,15 +18,14 @@ impl PyDocument {
     /// element that may occur once is repeated, the first one counts. Values that IDS does not
     /// allow are kept.
     ///
-    /// Errors in the XML are accepted if the content is still clear, e.g. control characters,
-    /// which are dropped, or a `&` that is not escaped. Entities that a DOCTYPE defines are
-    /// not resolved: `&name;` stays as it is.
+    /// Errors in the XML are not repaired. Only a lone `&` in a text is accepted. Entities that a
+    /// DOCTYPE defines are not supported.
     ///
     /// Args:
     ///     data: The bytes of the file, which say themselves which encoding they have.
     ///
     /// Raises:
-    ///     Error: The file is truncated, is not XML, is not IDS or is nested too deeply, its
+    ///     Error: The file is truncated, is not correct XML, is not IDS or is nested too deeply, its
     ///         encoding is unknown or wrong, or its `xsi:schemaLocation` names another version
     ///         than 1.0.
     #[staticmethod]

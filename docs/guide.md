@@ -38,11 +38,10 @@ All objects are immutable. `__replace__` returns a copy with other values; from 
 write `copy.replace(document, info=info)` instead. To add or remove a part of a list, pass the whole new
 list. Only `Facet`, `Value` and `Notice` have no `__replace__`: create a new one.
 
-Read the file as bytes, not as text: `from_xml` finds out the encoding. It accepts small errors in the
-XML, such as control characters or a `&` that is not escaped, and elements in a wrong order. If an error
-leaves the content unclear, it raises an [`Error`](#errors). Values
-that IDS does not allow stay in the document as they are, and
-[`notices`](#see-what-is-missing-or-wrong) reports them.
+Read the file as bytes, not as text: `from_xml` finds out the encoding. It accepts elements in a
+wrong order. Errors in the XML itself are not repaired: they raise an [`Error`](#errors). Values that
+IDS does not allow stay in the document as they are, and [`notices`](#see-what-is-missing-or-wrong)
+reports them.
 
 Elements and attributes that are not part of IDS, such as those of a vendor, are dropped on reading and
 therefore missing when you write the document. [What gets lost](#what-gets-lost) has the details.
@@ -430,8 +429,7 @@ except ids.Error as error:
 
 `from_xml` fails if
 
-- the file is truncated, is not XML or is nested too deeply
-- a quote in an attribute is not escaped, so that the rest of its text is unclear
+- the file is truncated, is not correct XML or is nested too deeply
 - its encoding is unknown or wrong
 - the root element is not `ids` in the namespace of IDS
 - it names another version of IDS than 1.0 ([versions](ids/README.md#versions))
