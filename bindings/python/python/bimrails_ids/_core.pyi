@@ -3,11 +3,12 @@
 Native extension module `bimrails_ids._core`.
 """
 
+from bimrails_ids import Reviewer
 from collections.abc import Sequence
 from typing import Any, Final, Literal, final
 from typing_extensions import disjoint_base
 
-__all__ = ["Attribute", "Classification", "Document", "Entity", "Enumeration", "Facet", "Info", "Material", "Notice", "PartOf", "Property", "Restriction", "Specification", "Value", "_edit", "_find_all"]
+__all__ = ["Attribute", "CatalogueEntry", "Classification", "Document", "Entity", "Enumeration", "Facet", "Info", "Material", "Notice", "PartOf", "Property", "Restriction", "Specification", "Value", "_edit", "_find_all"]
 
 @final
 class Attribute:
@@ -51,6 +52,52 @@ class Attribute:
     def value(self, /) -> Value | None:
         """
         The value in SI units, e.g. metres. Without it, any value counts that is not empty.
+        """
+
+@final
+class CatalogueEntry:
+    """
+    Something that a `Catalogue` contains, e.g. a class of a classification.
+    """
+    def __copy__(self, /) -> CatalogueEntry: ...
+    def __deepcopy__(self, /, _memo: Any) -> CatalogueEntry: ...
+    def __eq__(self, value: object, /) -> bool: ...
+    def __getnewargs_ex__(self, /) -> tuple[tuple[()], dict]: ...
+    def __hash__(self, /) -> int: ...
+    def __ne__(self, value: object, /) -> bool: ...
+    def __new__(cls, /, *, name: str, definition: str | None = None, facet: Facet | Entity | PartOf | Classification | Attribute | Property | Material, ifc_classes: Sequence[str] = ..., requirements: Sequence[CatalogueEntry] = ...) -> CatalogueEntry: ...
+    def __replace__(self, /, *, name: str = ..., definition: str | None = ..., facet: Facet | Entity | PartOf | Classification | Attribute | Property | Material = ..., ifc_classes: Sequence[str] = ..., requirements: Sequence[CatalogueEntry] = ...) -> CatalogueEntry:
+        """
+        Returns a copy with changed fields, as `copy.replace` does.
+        """
+    def __repr__(self, /) -> str: ...
+    @property
+    def definition(self, /) -> str | None:
+        """
+        What the name means.
+        """
+    @property
+    def facet(self, /) -> Facet:
+        """
+        The facet for a document. If the entry has an address, it is the `uri` of the
+        classification, material or property. The applicability allows no `uri`, so remove it
+        there.
+        """
+    @property
+    def ifc_classes(self, /) -> tuple[str, ...]:
+        """
+        The IFC classes of the objects that it describes, in upper case, e.g. `IFCWALL`.
+        """
+    @property
+    def name(self, /) -> str:
+        """
+        The name for people, e.g. `Fire wall`. The code is in the facet.
+        """
+    @property
+    def requirements(self, /) -> tuple[CatalogueEntry, ...]:
+        """
+        What such objects need, e.g. the properties of a class. The facets can be used as
+        requirements. These entries usually have no requirements of their own.
         """
 
 @final
@@ -147,18 +194,20 @@ class Document:
         """
         Information about the document.
         """
-    def notices(self, /) -> tuple[Notice, ...]:
+    def notices(self, /, reviewer: Reviewer | None = None) -> tuple[Notice, ...]:
         """
         Returns what is missing or wrong in the document, in its order.
 
-        If there are none, or only those of the kind `repeated`, the file from `to_xml` is valid
-        by the schema of IDS. It also follows the rules that only the documentation of IDS has,
-        as far as they can be checked without knowledge of IFC. A document with notices can
-        still be edited and written, for example as a draft.
+        If there are none, or only those of the kinds `repeated` and `objection`, the file from
+        `to_xml` is valid by the schema of IDS. It also follows the rules that only the
+        documentation of IDS has, except for those that depend on the content of IFC, e.g. on its
+        classes and data types. A document with notices can still be edited and written, for
+        example as a draft.
 
-        The library does not check whether the classes, attributes, property sets and data
-        types exist in IFC, and whether a value fits the data type of its property. The
-        IDS-Audit-tool of buildingSMART does this for a file.
+        Args:
+            reviewer: A check that knows more, e.g. the content of IFC. It is asked about each
+                text in a facet, except for fields that IDS does not allow there. Its objections
+                are of the kind `objection`. If it raises an exception, so does this method.
         """
     @property
     def specifications(self, /) -> tuple[Specification, ...]:
@@ -436,11 +485,11 @@ class Notice:
     def __getnewargs_ex__(self, /) -> tuple[tuple[()], dict]: ...
     def __hash__(self, /) -> int: ...
     def __ne__(self, value: object, /) -> bool: ...
-    def __new__(cls, /, *, path: str, kind: Literal["missing", "malformed", "not allowed", "repeated"], text: str) -> Notice: ...
+    def __new__(cls, /, *, path: str, kind: Literal["missing", "malformed", "not allowed", "repeated", "objection"], text: str) -> Notice: ...
     def __repr__(self, /) -> str: ...
     def __str__(self, /) -> str: ...
     @property
-    def kind(self, /) -> Literal["missing", "malformed", "not allowed", "repeated"]:
+    def kind(self, /) -> Literal["missing", "malformed", "not allowed", "repeated", "objection"]:
         """
         What it is about.
 
@@ -450,6 +499,7 @@ class Notice:
         - `not allowed`: IDS does not allow the value here
         - `repeated`: another part has the same identifier. The file is valid, but programs may
           confuse them.
+        - `objection`: a `Reviewer` objects to the value
         """
     @property
     def path(self, /) -> str:

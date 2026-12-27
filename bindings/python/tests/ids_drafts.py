@@ -156,9 +156,9 @@ FIELDS = {
 class _Drafts:
     """Draws one document. The entry point is `document`."""
 
-    def __init__(self, draw: st.DrawFn) -> None:
+    def __init__(self, draw: st.DrawFn, flaws: list[str]) -> None:
         self.draw = draw
-        self.flaw = draw(st.sampled_from(FLAWS))
+        self.flaw = draw(st.sampled_from(flaws))
 
     def one(self, right: list[T], *wrong: Any) -> Any:
         """One of the values: a right one, or sometimes a wrong one."""
@@ -355,9 +355,14 @@ class _Drafts:
 
 
 @st.composite
-def drafts(draw: st.DrawFn) -> Document:
+def drafts(draw: st.DrawFn, flaws: list[str] = FLAWS) -> Document:
     """Documents that are complete or nearly so."""
-    return _Drafts(draw).document()
+    return _Drafts(draw, flaws).document()
+
+
+def right() -> st.SearchStrategy[Document]:
+    """Documents that follow all rules."""
+    return drafts([""])
 
 
 def in_order(document: Document) -> Document:

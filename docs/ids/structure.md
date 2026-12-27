@@ -100,7 +100,8 @@ A file can be valid by the schema and still be wrong. The sources of these rules
 | The lower limit of a restriction is not above the upper one, e.g. no minimum of 5 with a maximum of 1. | [XML Schema](https://www.w3.org/TR/xmlschema-2/#rf-minInclusive) |
 | Identifiers are not repeated in a file. The file is still valid. | M |
 
-`notices` does not check these, because they need knowledge of IFC:
+`notices` does not check these, because they depend on the content of IFC. The IDS-Audit-tool checks
+most of them, and [a reviewer](../guide.md#check-values-with-a-reviewer) can check them too:
 
 | Rule | Source |
 | --- | --- |
@@ -119,7 +120,7 @@ A model is valid IFC, and a checker does not look for errors in it
 | --- | --- | --- |
 | requirements in a prohibited specification | The manual says that they are ignored. A test case and the IDS-Audit-tool say that the file is invalid. | not allowed |
 | patterns for numbers | The table of data types allows them. Test cases treat them as invalid ([issue 476](https://github.com/buildingSMART/IDS/issues/476), open in December 2026). | allowed |
-| true and false | The manual writes `TRUE`. The table of data types and the test cases have `true`. | `true` in a restriction with the base `xs:boolean`; a single value is not checked |
+| true and false | The manual writes `TRUE`. The table of data types and the test cases have `true`. | `true` in a restriction with the base `xs:boolean`; a single value is not checked without [a reviewer](../guide.md#check-values-with-a-reviewer) |
 | restriction as a data type | The manual allows it. The schema does not. | not possible |
 | number of relations of `PartOf` | The manual names 6. The schema has 5 values, because one of them combines two. | 5 values |
 
@@ -131,7 +132,7 @@ sets rules for programs that write IDS files:
 
 | Obligation | What the library does | What your program has to do |
 | --- | --- | --- |
-| Read and write only valid files. Tell the user about every repair. | `notices` says whether the document is valid. | Show the notices, and do not pass on a file that has any except `repeated`. |
+| Read and write only valid files. Tell the user about every repair. | `notices` says whether the document is valid. | Show the notices, and do not pass on a file that has any except `repeated`. Whether an `objection` matters depends on the reviewer. |
 | No extensions of your own. | It writes nothing that IDS does not have. | Store additional data elsewhere. |
 | No loss of data. | It keeps all content that IDS has, and drops [the rest](../guide.md#what-gets-lost). | Keep the original file if it may contain more. |
 | Keep the order of the schema. | `to_xml` does this. | |

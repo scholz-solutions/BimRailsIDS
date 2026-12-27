@@ -4,8 +4,10 @@
 //! [`Document::from_xml`] reads a file and [`Document::to_xml`] writes it. The types
 //! are in the module [`model`]. The library supports IDS 1.0, the only final version.
 //!
-//! [`Document::notices`] says what is missing or wrong. The library does not check IFC
-//! models, and it does not know the classes, properties and data types of IFC.
+//! [`Document::notices`] says what is missing or wrong. The library neither reads IFC files nor
+//! checks models. It contains no lists of the classes, properties and data types of IFC, but
+//! other crates can provide them: a [`Reviewer`] checks values, and in a [`Catalogue`] people
+//! look something up.
 //!
 //! # Examples
 //!
@@ -49,6 +51,7 @@
 
 // Which module does what: see `docs/architecture.md`.
 
+mod catalogue;
 mod error;
 mod format;
 pub mod model;
@@ -57,7 +60,8 @@ mod notices;
 mod rules;
 mod xml;
 
+pub use catalogue::{Catalogue, CatalogueEntry};
 pub use error::Error;
 pub use model::{Document, edit, find_all};
 pub use node::Part;
-pub use notices::{Notice, NoticeKind};
+pub use notices::{Notice, NoticeKind, Reviewer};

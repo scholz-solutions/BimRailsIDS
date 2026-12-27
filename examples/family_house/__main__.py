@@ -9,7 +9,8 @@ from house import CLASSES, document_for
 OUTPUT = Path(__file__).parent / "output"
 SCHEMA = "https://standards.buildingsmart.org/IDS/1.0/ids.xsd"
 # These are no part of a document.
-OTHERS = {"Error", "Notice", "edit", "find_all"}
+OTHERS = {"Catalogue", "CatalogueEntry", "Error", "Notice", "Reviewer"}
+OTHERS |= {"edit", "find_all"}
 
 
 def main() -> None:

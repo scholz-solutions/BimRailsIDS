@@ -1,6 +1,9 @@
 """Before a file goes to a partner, it is checked. README.md explains each test."""
 
 import re
+from collections import Counter
+from collections.abc import Callable
+from typing import Any
 
 import pytest
 from bimrails_ids import (
@@ -19,9 +22,10 @@ from bimrails_ids import (
 from hypothesis import assume, event, given, note, settings
 from hypothesis import strategies as st
 from ids_documents import TEXT
-from ids_drafts import drafts, in_order
+from ids_drafts import drafts, in_order, right
 from ids_rules import Rules, place_of
 from ids_schema import Schema
+from ids_xml import find, parent, parse
 from lxml import etree
 
 # There are many rules to break, and the documents are small.
@@ -64,6 +68,94 @@ def test_notices_find_all_that_is_wrong(schema: Schema, data: st.DataObject):
     ]
     for it in wrong:
         assert (it.kind == "missing") == (_field(document, it.path) in {None, ()})
+
+
+# The elements with a value, and the fields that have it.
+VALUES = {
+    "name": "name",
+    "predefinedType": "predefined_type",
+    "system": "system",
+    "propertySet": "property_set",
+    "baseName": "name",
+    "value": "value",
+}
+
+
+def _values(facet: etree._Element) -> list[tuple[str, str]]:
+    """The text and the field of each value that a facet allows, and its data type."""
+    values = []
+    for node in find(facet, ".//ids:simpleValue | .//xs:enumeration"):
+        is_single = etree.QName(node).localname == "simpleValue"
+        text = (node.text or "") if is_single else node.get("value", "")
+        element = parent(node if is_single else parent(node))
+        field = VALUES[etree.QName(element).localname]
+        is_inner = parent(element) is not facet
+        values.append((text, f"entity.{field}" if is_inner else field))
+    if (data_type := facet.get("dataType")) is not None:
+        values.append((data_type, "data_type"))
+    return values
+
+
+class _Reviewer:
+    """Objects to some texts, and remembers the questions."""
+
+    def __init__(self, wrong: set[str], answer: Callable[[str], object]) -> None:
+        self.wrong = wrong
+        self.answer = answer
+        self.questions: list[tuple[str, str, Facet, Specification]] = []
+
+    def objection(
+        self, text: str, field: str, facet: Facet, specification: Specification
+    ) -> Any:
+        self.questions.append((text, field, facet, specification))
+        return self.answer(text) if text in self.wrong else None
+
+
+@given(data=st.data())
+def test_a_reviewer_is_asked_about_every_value(data: st.DataObject):
+    document = in_order(data.draw(right()))
+    note(document)
+    reviewer = _Reviewer(set(), str)
+    assert document.notices(reviewer) == document.notices()
+
+    # It gets each value with its place.
+    expected: Counter[object] = Counter()
+    root = parse(document.to_xml())
+    nodes = find(root, "ids:specifications/ids:specification")
+    for specification, node in zip(document.specifications, nodes, strict=True):
+        facets = [*specification.applicability, *specification.requirements]
+        parts = find(node, "ids:applicability/* | ids:requirements/*")
+        for facet, part in zip(facets, parts, strict=True):
+            expected.update((*it, facet, specification) for it in _values(part))
+    fields = {*VALUES.values(), "entity.name", "entity.predefined_type", "data_type"}
+    assert Counter(it for it in reviewer.questions if it[1] in fields) == expected
+
+    # Its objections are added to the other notices, and lead to what it was asked about.
+    texts = sorted({text for text, *_ in reviewer.questions})
+    assume(texts)  # A material can be empty.
+    wrong = data.draw(st.sets(st.sampled_from(texts), min_size=1))
+    reviewer = _Reviewer(wrong, "not {}".format)
+    notices = document.notices(reviewer)
+    objections = [it for it in notices if it.kind == "objection"]
+    rest = tuple(it for it in notices if it not in objections)
+    assert rest == document.notices()
+    questions = [it for it in reviewer.questions if it[0] in wrong]
+    for it, (text, field, facet, _) in zip(objections, questions, strict=True):
+        assert it.text == f"not {text}"
+        value = _field(document, it.path)
+        assert text == (value.value if isinstance(value, Value) else value)
+        place = re.fullmatch(r"(\w+\[\d+\]\.\w+\[\d+\])\.(.+)", it.path)
+        assert place
+        assert _field(document, place[1]) == facet
+        names = re.sub(r"\[\d+\]", "", place[2])
+        assert names.removesuffix(".enumerations.value") == field
+
+    # Its exceptions are passed on.
+    with pytest.raises(ZeroDivisionError):
+        document.notices(_Reviewer(wrong, lambda _: 1 / 0))
+    for mistake in [_Reviewer(wrong, len), object()]:
+        with pytest.raises(TypeError):
+            document.notices(mistake)  # ty: ignore[invalid-argument-type]
 
 
 # Characters that XML forbids, even as a reference.

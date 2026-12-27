@@ -1,12 +1,19 @@
 //! The methods of the class `Document` and what they return. They release the GIL, so that
-//! other Python threads can run.
+//! other Python threads can run, unless they call Python themselves.
 
-use bimrails_ids::{Document, Notice, NoticeKind};
+use std::cell::RefCell;
+use std::error::Error;
+use std::ptr;
+
+use bimrails_ids::model::{Facet, Specification};
+use bimrails_ids::{Document, Notice, NoticeKind, Reviewer};
+use pyo3::IntoPyObjectExt;
+use pyo3::exceptions::{PyRuntimeError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::pybacked::PyBackedBytes;
 use pyo3::types::{PyBytes, PyDict};
 
-use crate::bridge::{Name, Tuple, error, fields, repr};
+use crate::bridge::{Bridge, Name, Tuple, error, fields, repr};
 use crate::model::PyDocument;
 
 #[pymethods]
@@ -54,17 +61,99 @@ impl PyDocument {
 
     /// Returns what is missing or wrong in the document, in its order.
     ///
-    /// If there are none, or only those of the kind `repeated`, the file from `to_xml` is valid
-    /// by the schema of IDS. It also follows the rules that only the documentation of IDS has,
-    /// as far as they can be checked without knowledge of IFC. A document with notices can
-    /// still be edited and written, for example as a draft.
+    /// If there are none, or only those of the kinds `repeated` and `objection`, the file from
+    /// `to_xml` is valid by the schema of IDS. It also follows the rules that only the
+    /// documentation of IDS has, except for those that depend on the content of IFC, e.g. on its
+    /// classes and data types. A document with notices can still be edited and written, for
+    /// example as a draft.
     ///
-    /// The library does not check whether the classes, attributes, property sets and data
-    /// types exist in IFC, and whether a value fits the data type of its property. The
-    /// IDS-Audit-tool of buildingSMART does this for a file.
-    fn notices(&self, py: Python<'_>) -> Tuple<PyNotice> {
-        let notices = py.detach(|| self.0.notices());
-        Tuple(notices.into_iter().map(PyNotice).collect())
+    /// Args:
+    ///     reviewer: A check that knows more, e.g. the content of IFC. It is asked about each
+    ///         text in a facet, except for fields that IDS does not allow there. Its objections
+    ///         are of the kind `objection`. If it raises an exception, so does this method.
+    #[pyo3(signature = (reviewer = None))]
+    fn notices(
+        &self,
+        py: Python<'_>,
+        reviewer: Option<PyReviewer<'_>>,
+    ) -> PyResult<Tuple<PyNotice>> {
+        let notices = match reviewer {
+            None => py.detach(|| self.0.notices()),
+            Some(reviewer) => self.0.notices_with(&reviewer).map_err(|error| {
+                (error.downcast::<PyErr>()).map_or_else(
+                    |other| PyRuntimeError::new_err(other.to_string()),
+                    |error| *error,
+                )
+            })?,
+        };
+        Ok(Tuple(notices.into_iter().map(PyNotice).collect()))
+    }
+}
+
+/// An object with the method of the protocol `Reviewer`.
+struct PyReviewer<'py> {
+    objection: Bound<'py, PyAny>,
+    facet: Last<'py, Facet>,
+    specification: Last<'py, Specification>,
+}
+
+/// The value of the last question in Python. It is only copied once for all its texts.
+type Last<'py, T> = RefCell<Option<(*const T, Bound<'py, PyAny>)>>;
+
+/// Returns a value in Python, the last one if it is the same.
+fn object<'py, T>(last: &Last<'py, T>, value: &T, py: Python<'py>) -> PyResult<Bound<'py, PyAny>>
+where
+    T: Bridge<Object: IntoPyObject<'py>> + Clone,
+{
+    let mut last = last.borrow_mut();
+    if let Some((own, object)) = &*last
+        && ptr::eq(*own, value)
+    {
+        return Ok(object.clone());
+    }
+    let object = value.clone().to_python().into_bound_py_any(py)?;
+    *last = Some((value, object.clone()));
+    Ok(object)
+}
+
+impl<'py> FromPyObject<'_, 'py> for PyReviewer<'py> {
+    type Error = PyErr;
+    #[cfg(feature = "stubs")]
+    const INPUT_TYPE: pyo3::inspect::PyStaticExpr =
+        pyo3::type_hint_identifier!("bimrails_ids", "Reviewer");
+
+    fn extract(object: Borrowed<'_, 'py, PyAny>) -> PyResult<Self> {
+        let objection = object.getattr_opt("objection")?;
+        let Some(objection) = objection.filter(PyAnyMethods::is_callable) else {
+            let class = object.get_type().qualname()?;
+            let reason =
+                format!("`{class}` is no `Reviewer`, because it has no method `objection`");
+            return Err(PyTypeError::new_err(reason));
+        };
+        Ok(Self {
+            objection,
+            facet: RefCell::default(),
+            specification: RefCell::default(),
+        })
+    }
+}
+
+impl Reviewer for PyReviewer<'_> {
+    fn objection(
+        &self,
+        text: &str,
+        field: &str,
+        facet: &Facet,
+        specification: &Specification,
+    ) -> Result<Option<String>, Box<dyn Error + Send + Sync>> {
+        let py = self.objection.py();
+        let facet = object(&self.facet, facet, py)?;
+        let specification = object(&self.specification, specification, py)?;
+        let answer = (self.objection).call1((text, field, facet, specification))?;
+        Ok(answer.extract().inspect_err(|error: &PyErr| {
+            // Without the note, the error is still right.
+            _ = error.add_note(py, "returned by `objection`");
+        })?)
     }
 }
 
@@ -106,6 +195,7 @@ impl PyNotice {
     /// - `not allowed`: IDS does not allow the value here
     /// - `repeated`: another part has the same identifier. The file is valid, but programs may
     ///   confuse them.
+    /// - `objection`: a `Reviewer` objects to the value
     #[getter]
     fn kind(&self) -> Name<NoticeKind> {
         Name(self.0.kind)
