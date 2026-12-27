@@ -1,6 +1,6 @@
 [project]
 name = "bimrails-ids"
-description = "Read, edit and write IDS, the buildingSMART format for information requirements"
+description = "Read, edit and write IDS (Information Delivery Specification), the buildingSMART format for requirements on IFC models"
 readme = "../../README.md"
 requires-python = ">=3.11"
 license = "MIT OR Apache-2.0"
