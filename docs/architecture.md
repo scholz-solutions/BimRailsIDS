@@ -150,8 +150,7 @@ that every program can work with every catalogue.
 `format` checks patterns with the grammar of
 [regular expressions in XML Schema](https://www.w3.org/TR/xmlschema-2/#regexs), because the manual of
 IDS [refers to this dialect](https://github.com/buildingSMART/IDS/blob/development/Documentation/UserManual/restrictions.md).
-The IDS-Audit-tool is less strict: it is written in .NET and accepts `(?:a)` and `a+?`, which XML Schema does not
-have. A program that follows the standard can fail with such a pattern.
+It does not have `(?:a)` and `a+?`, for example. A program that follows the standard can fail with such a pattern.
 
 ## Breaking changes
 

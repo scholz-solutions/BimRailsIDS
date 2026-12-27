@@ -65,11 +65,11 @@ the `instructions` of a specification.
 
 Three checks are easily confused:
 
-| Check | Question | Tool |
+| Check | Question | In the library |
 | --- | --- | --- |
-| schema | Is the file built correctly? | any validator for XML Schema; `notices` finds the same mistakes in the model of this library, without the schema |
-| content | Does the file make sense for IFC, for example do its classes exist? | [IDS-Audit-tool](https://github.com/buildingSMART/IDS-Audit-tool), in parts [`notices`](structure.md#rules-outside-of-the-schema) |
-| model | Does a model meet the requirements? | a checker such as [IfcTester](https://docs.ifcopenshell.org/ifctester.html) |
+| schema | Is the file built correctly? | `notices` finds the same mistakes in the model of the library |
+| content | Does the file make sense for IFC, for example do its classes exist? | only with [a reviewer](../guide.md#check-values-with-a-reviewer) |
+| model | Does a model meet the requirements? | no |
 
 ## Versions
 

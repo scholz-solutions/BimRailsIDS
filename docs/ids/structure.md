@@ -58,9 +58,8 @@ Its `base` decides which limits it can have
 | `xs:date`, `xs:dateTime`, `xs:time`, `xs:duration` | yes | yes | yes | no |
 | `xs:boolean` | no | yes | no | no |
 
-`xs:decimal`, `xs:float` and `xs:anyURI` are not in this table, but the library accepts them. The
-IDS-Audit-tool accepts the first two only where no data type is known, e.g. for a material, so use `xs:double`
-for numbers. For `IFCURIREFERENCE`, it demands `xs:anyURI`, although the table has `xs:string`.
+`xs:decimal`, `xs:float` and `xs:anyURI` are not in this table. The library accepts them, but other programs
+may not.
 
 Values are compared [with regard to upper and lower case](https://github.com/buildingSMART/IDS/tree/development/Tests),
 and equal numbers may differ by a
@@ -75,7 +74,8 @@ A file can be valid by the schema and still be wrong. The sources of these rules
 - **G:** the [developer guide](https://github.com/buildingSMART/IDS/blob/development/Documentation/ImplementersDocumentation/developer-guide.md)
   or the [table of data types](https://github.com/buildingSMART/IDS/blob/development/Documentation/ImplementersDocumentation/DataTypes.md)
 - **T:** the [test cases](https://github.com/buildingSMART/IDS/tree/development/Tests)
-- **A:** the [IDS-Audit-tool](https://github.com/buildingSMART/IDS-Audit-tool), with the number of its error
+- **A:** the source code of the [IDS-Audit-tool](https://github.com/buildingSMART/IDS-Audit-tool) of buildingSMART, with the
+  number of its error. It is only named as evidence. Nobody needs it to use the library.
 
 `notices` reports a violation of these:
 
@@ -100,8 +100,8 @@ A file can be valid by the schema and still be wrong. The sources of these rules
 | The lower limit of a restriction is not above the upper one, e.g. no minimum of 5 with a maximum of 1. Durations and times with a time zone are not compared. | [XML Schema](https://www.w3.org/TR/xmlschema-2/#rf-minInclusive) |
 | Identifiers are not repeated in a file. The file is still valid. | M |
 
-`notices` does not check these, because they depend on the content of IFC. The IDS-Audit-tool checks
-most of them, and [a reviewer](../guide.md#check-values-with-a-reviewer) can check them too:
+`notices` does not check these, because they depend on the content of IFC. [A reviewer](../guide.md#check-values-with-a-reviewer)
+can check them:
 
 | Rule | Source |
 | --- | --- |

@@ -132,8 +132,7 @@ An unknown field, a value of a wrong type and a class that is not part of the mo
 
 - **Whether a field has the right name.** The schema says what is allowed, not what it means.
 - **Whether a model meets the document.** The library does not check models.
-- **Names of IFC**, such as classes and property sets. The library does not know them. A
-  reviewer or a program such as the IDS-Audit-tool has to check them.
+- **Names of IFC**, such as classes and property sets. The library does not know them.
 - **Catalogues.** The library defines the methods but does not call them.
 - **The kinds and the order of the notices**, except for `missing`, `repeated` and `objection`.
 - **Speed**, because tests with time limits fail at random on slow machines.

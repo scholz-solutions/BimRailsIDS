@@ -30,9 +30,9 @@ keeps things out:
 
 | Use | Example | In IDS |
 | --- | --- | --- |
-| minimum content | There is [at least one fire door](https://helpcenter.bimcollab.com/articles/327351). | a required specification |
+| minimum content | There is at least one fire door. | a required specification |
 | minimum information | External load-bearing walls [have a fire rating](https://github.com/buildingSMART/IDS/blob/development/Documentation/UserManual/specifications.md). | requirements |
-| excluded content | There are [no generic elements](https://helpcenter.bimcollab.com/articles/327351) (`IFCBUILDINGELEMENTPROXY`). | a prohibited specification |
+| excluded content | There are no generic elements (`IFCBUILDINGELEMENTPROXY`). | a prohibited specification |
 | division of work | The structural model has no doors, because they are in the model of the architect. | one file for each model, with a prohibited specification for the classes of the others |
 
 The last use is our reading. The German federal building authorities divide a building into
@@ -75,9 +75,8 @@ An IDS file is no contract. The parties have to agree on it, for example as an a
 ### Service phases of the HOAI
 
 The HOAI is the German fee regulation for architects and engineers, and its service phases (Leistungsphasen,
-LPH) structure a project. IDS does not know them, but a file can be for one of them: the program BIM:EAK
-[exports one for LPH 9](https://dpbb.uni-wuppertal.de/fileadmin/architektur/ib/DPBB/Download-Bereich/Kommunal-BIM_EAK/Anlage_10_-_Klickanleitung.pdf)
-(PDF). The phase belongs in `milestone`. IDS has no list of milestones, so the parties have to agree on the texts.
+LPH) structure a project. IDS does not know them, but a file can be for one of them. The phase belongs in
+`milestone`. IDS has no list of milestones, so the parties have to agree on the texts.
 
 ### Cost groups of DIN 276
 

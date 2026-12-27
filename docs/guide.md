@@ -15,7 +15,6 @@ functions. The [documentation of the standard](ids/README.md) explains the terms
 - [From a table and back](#from-a-table-and-back)
 - [Merge, split and compare files](#merge-split-and-compare-files)
 - [Fill in a template](#fill-in-a-template)
-- [Check a file with the IDS-Audit-tool](#check-a-file-with-the-ids-audit-tool)
 - [What gets lost](#what-gets-lost)
 - [Errors](#errors)
 - [Python details](#python-details)
@@ -206,7 +205,7 @@ All values are `str`, also numbers, exactly as in the file:
   e.g. metres. A file cannot name another unit, so convert the values before.
 
 `notices` checks how a value is written only in a restriction. For a single value such as `0,25`, use
-[a reviewer](#check-values-with-a-reviewer) or the [IDS-Audit-tool](#check-a-file-with-the-ids-audit-tool).
+[a reviewer](#check-values-with-a-reviewer).
 
 A pattern is a regular expression of XML Schema. It always applies to the whole value, and it differs
 from those of Python: it has no lookahead, no lazy quantifiers such as `.*?` and no groups such as
@@ -303,29 +302,12 @@ checks and what it does not.
 
 `notices` only knows the rules of IDS. A `Reviewer` adds other knowledge, e.g. the content of IFC or the names
 that a company has agreed on. It is an object with one method, which returns what speaks against a text, or
-`None` if the text is right or the reviewer does not know. This one uses the tables of
-[IfcOpenShell](https://docs.ifcopenshell.org), which you can install with `pip install ifcopenshell`:
+`None` if the text is right or the reviewer does not know. This one knows the property sets of a company:
 
 ```python
-from functools import cache
+class CompanyReviewer:
+    SETS = {"Example_Wall": {"Supplier", "Concrete"}}
 
-import ifcopenshell.util.pset
-
-
-@cache
-def standard_sets(version: str) -> dict[str, set[str]]:
-    """The property sets of a version of IFC, each with the names of its properties."""
-    if version not in {"IFC2X3", "IFC4", "IFC4X3_ADD2"}:
-        return {}  # A file can contain any text here.
-    template = ifcopenshell.util.pset.get_template(version.removesuffix("_ADD2"))
-    return {
-        it.Name: {prop.Name for prop in it.HasPropertyTemplates or ()}
-        for file in template.templates
-        for it in file.by_type("IfcPropertySetTemplate")
-    }
-
-
-class IfcReviewer:
     def objection(
         self, text: str, field: str, facet: ids.Facet, specification: ids.Specification
     ) -> str | None:
@@ -337,14 +319,12 @@ class IfcReviewer:
             return None if is_right else "must be `true` or `false`"
         if field == "name" and isinstance(prop.property_set, ids.Value.Simple):
             name = prop.property_set.value
-            for version in specification.ifc_versions:
-                properties = standard_sets(version).get(name)
-                if properties and text not in properties:
-                    return f"`{name}` of {version} has no property `{text}`"
+            if name in self.SETS and text not in self.SETS[name]:
+                return f"`{name}` has no property `{text}`"
         return None
 
 
-for notice in document.notices(IfcReviewer()):
+for notice in document.notices(CompanyReviewer()):
     print(notice)
 ```
 
@@ -563,24 +543,6 @@ filled = ids.edit(document, ids.Value, fill_in)
 
 A translation works the same way, with `edit` on `ids.Specification` for `name`, `description` and `instructions`, and on
 each class of a facet for its `instructions`.
-
-## Check a file with the IDS-Audit-tool
-
-The [IDS-Audit-tool](https://github.com/buildingSMART/IDS-Audit-tool) of buildingSMART knows the IFC schemas
-and finds what [`notices`](#see-what-is-missing-or-wrong) alone cannot. Run it before you send a file to
-anyone. It needs the .NET SDK:
-
-```bash
-dotnet tool install --global ids-tool.CommandLine
-ids-tool audit fire.ids
-```
-
-An exit code of 0 means that the tool found no errors. The
-[developer guide](https://github.com/buildingSMART/IDS/blob/development/Documentation/ImplementersDocumentation/developer-guide.md)
-of IDS also names a [website](https://www.xbim.it/ids) that runs the tool in the browser.
-
-The tool does not replace `notices` either. It accepts, for example, patterns that are no regular
-expressions of XML Schema ([why](architecture.md#patterns)).
 
 ## What gets lost
 

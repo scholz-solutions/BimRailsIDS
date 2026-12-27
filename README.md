@@ -19,12 +19,7 @@ It can:
   bSDD or the standards of a company. It defines only the interfaces for them.
 
 It does not read IFC files or check models. On its own, it also does not notice a misspelt class such as
-`IFCWAL`. Use these programs for that:
-
-| Program | Purpose |
-| --- | --- |
-| [IDS-Audit-tool](https://github.com/buildingSMART/IDS-Audit-tool) of buildingSMART | checks an IDS file, also against the IFC schemas ([how](https://github.com/scholz-solutions/BimRailsIDS/blob/main/docs/guide.md#check-a-file-with-the-ids-audit-tool)) |
-| [IfcTester](https://docs.ifcopenshell.org/ifctester.html) of IfcOpenShell | checks an IFC model against an IDS file; it can also write IDS files |
+`IFCWAL`.
 
 ## Installation
 
