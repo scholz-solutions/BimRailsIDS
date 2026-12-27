@@ -9,9 +9,8 @@ just example
 ```
 
 This needs the [setup](../../CONTRIBUTING.md#setup) of the repository. [`house.py`](house.py) contains the
-rules, and [`__main__.py`](__main__.py) writes them to `output/`. The program stops with an error if a file is
-not valid by the official schema, if its content changes when it is read, or if a type of the library was not
-used. It downloads the schema from buildingsmart.org, so it needs the internet.
+rules, and [`__main__.py`](__main__.py) writes them to `output/`. The program stops with an error if the
+content of a file changes when it is read, or if a type of the library was not used.
 
 The rules are made up. The names of the classes, property sets and properties are those of IFC4.
 
