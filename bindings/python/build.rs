@@ -7,6 +7,8 @@
 //! | enum with content | class with a subclass for each variant |
 //! | value list | `str`; the documentation of a field names the texts of its list |
 //!
+//! The entry of a catalogue gets a class in the same way, but is no part of the model.
+//!
 //! It also generates the module with all classes, and `functions`, which selects the type of
 //! the model that belongs to a class.
 //!
@@ -50,12 +52,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     });
     let enums: Enums = enums.collect();
     let (mut code, parts) = classes(&items, &enums);
+    let entries = items_of(&library.join("catalogue.rs"))?;
+    let (entry_code, entries) = classes(&entries, &enums);
+    code.extend(entry_code);
     for item in items_of(&library.join("notices.rs"))? {
         if let Item::Enum(item) = item {
             code.extend(names_of(&item));
         }
     }
-    code.extend(module(&parts));
+    code.extend(module(parts.iter().chain(&entries)));
     code.extend(functions(&parts));
     let path = Path::new(&env::var("OUT_DIR")?).join("model.rs");
     fs::write(path, code.to_string())?;
@@ -115,7 +120,8 @@ fn structure(item: &ItemStruct, enums: &Enums, is_of_text: bool) -> TokenStream 
     let getters = item.fields.iter().map(|f| getter(f, enums));
     let names: Vec<_> = item.fields.iter().filter_map(|f| f.ident.clone()).collect();
     let types: Vec<_> = item.fields.iter().map(|f| &f.ty).collect();
-    let defaults = types.iter().map(|ty| default(ty));
+    let has_default = has_default(item);
+    let defaults = types.iter().map(|ty| default(ty, has_default));
     let methods = methods(&names);
     let of_text = is_of_text.then(|| from_text(&class, name));
     let from_object = (!is_of_text).then(|| quote!(from_py_object,));
@@ -259,12 +265,21 @@ fn names(ty: &Type) -> Vec<String> {
         .collect()
 }
 
-/// The default value of a constructor parameter.
-fn default(ty: &Type) -> TokenStream {
-    if names(ty).first().is_some_and(|name| name == "Option") {
-        quote!(= None)
-    } else {
-        quote!(= <#ty as Default>::default().to_python())
+/// Whether a struct derives `Default`. If not, it has fields that must be given.
+fn has_default(item: &ItemStruct) -> bool {
+    let mut derives = item.attrs.iter().filter(|a| a.path().is_ident("derive"));
+    derives.any(|derive| {
+        let traits = derive.parse_args_with(Punctuated::<syn::Path, Token![,]>::parse_terminated);
+        traits.is_ok_and(|traits| traits.iter().any(|it| it.is_ident("Default")))
+    })
+}
+
+/// The default value of a constructor parameter, if it has one.
+fn default(ty: &Type, has_default: bool) -> Option<TokenStream> {
+    match names(ty).first().map(String::as_str) {
+        Some("Option") => Some(quote!(= None)),
+        Some("Vec") => Some(quote!(= <#ty as Default>::default().to_python())),
+        _ => has_default.then(|| quote!(= <#ty as Default>::default().to_python())),
     }
 }
 
@@ -373,8 +388,8 @@ fn choice(item: &ItemEnum) -> TokenStream {
 }
 
 /// Generates the module.
-fn module(parts: &[&Ident]) -> TokenStream {
-    let classes = parts.iter().map(|name| format_ident!("Py{name}"));
+fn module<'a>(types: impl Iterator<Item = &'a &'a Ident>) -> TokenStream {
+    let classes = types.map(|name| format_ident!("Py{name}"));
     quote! {
         /// Native extension module `bimrails_ids._core`.
         #[pymodule]

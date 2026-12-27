@@ -10,6 +10,7 @@ import bimrails_ids
 import pytest
 from bimrails_ids import (
     Attribute,
+    CatalogueEntry,
     Classification,
     Document,
     Entity,
@@ -170,6 +171,17 @@ def _fields(value: object) -> dict[str, Any]:
     return {it: getattr(value, it) for it in _names(type(value))}
 
 
+def _entries(facets: tuple[Facet, ...], name: str) -> list[CatalogueEntry]:
+    """Entries of a catalogue, each with those before it as its requirements."""
+    entries: list[CatalogueEntry] = []
+    for facet in facets[:3]:
+        entry = CatalogueEntry(
+            name=name, facet=facet, ifc_classes=[name], requirements=entries
+        )
+        entries.append(entry)
+    return entries
+
+
 @given(data=st.data())
 def test_documents_behave_like_values(schema: Schema, data: st.DataObject):
     xml = etree.tostring(data.draw(documents(schema)))
@@ -177,8 +189,13 @@ def test_documents_behave_like_values(schema: Schema, data: st.DataObject):
     twin = Document.from_xml(xml)
     assert (document, hash(document)) == (twin, hash(twin))
 
-    kind = data.draw(st.sampled_from([Document, Notice, *KINDS]))
-    values = Document().notices() if kind is Notice else find_all(document, kind)
+    kind = data.draw(st.sampled_from([Document, Notice, CatalogueEntry, *KINDS]))
+    if kind is Notice:
+        values = Document().notices()
+    elif kind is CatalogueEntry:
+        values = _entries(find_all(document, Facet), data.draw(TEXT))
+    else:
+        values = find_all(document, kind)
     if not values:
         return
     value: Any = data.draw(st.sampled_from(values))

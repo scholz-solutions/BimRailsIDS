@@ -14,9 +14,12 @@ It can:
 - find and change specifications, requirements and values at any depth
 - write files, also unfinished ones
 - list what is missing or wrong in a document
+- work with sources of other packages, e.g. for the bSDD, the content of IFC or the catalogue of a company, in
+  which people [look something up](https://github.com/scholz-solutions/BimRailsIDS/blob/main/docs/guide.md#look-something-up-in-a-catalogue) or which
+  [check values](https://github.com/scholz-solutions/BimRailsIDS/blob/main/docs/guide.md#check-values-with-a-source)
 
-It does not check IFC models, and it does not know the classes, properties and data types of IFC. It
-therefore does not notice a misspelt class such as `IFCWAL`. Use these programs for that:
+It does not read IFC files or check models. It also contains no source itself, so without one it does not
+notice a misspelt class such as `IFCWAL`. These programs help:
 
 | Program | Purpose |
 | --- | --- |
@@ -88,7 +91,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 - [User guide](https://github.com/scholz-solutions/BimRailsIDS/blob/main/docs/guide.md): the functions with examples, also for Rust
 - [Python API](https://github.com/scholz-solutions/BimRailsIDS/blob/main/bindings/python/python/bimrails_ids/_core.pyi): all classes with
-  their types; `edit`, `find_all` and `Error` are in
+  their types; `edit`, `find_all`, `Error` and the protocols for sources are in
   [`__init__.py`](https://github.com/scholz-solutions/BimRailsIDS/blob/main/bindings/python/python/bimrails_ids/__init__.py)
 - [Model](https://github.com/scholz-solutions/BimRailsIDS/blob/main/docs/model/README.md): diagram of the types and their relations
 - [IDS](https://github.com/scholz-solutions/BimRailsIDS/blob/main/docs/ids/README.md): what the standard is for, its versions, structure and rules

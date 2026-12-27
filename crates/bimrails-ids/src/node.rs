@@ -150,6 +150,19 @@ impl Path<'_> {
             _ => *self,
         }
     }
+
+    /// The names of the fields on the path, without the numbers.
+    pub(crate) fn names(&self) -> Vec<&'static str> {
+        match self {
+            Self::Document => Vec::new(),
+            Self::Field(above, name) => {
+                let mut names = above.names();
+                names.push(name);
+                names
+            }
+            Self::Number(above, _) => above.names(),
+        }
+    }
 }
 
 impl fmt::Display for Path<'_> {

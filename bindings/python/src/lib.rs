@@ -17,8 +17,8 @@ mod functions;
     reason = "generated the same way for every type of the model"
 )]
 mod model {
-    use bimrails_ids::NoticeKind;
     use bimrails_ids::model::*;
+    use bimrails_ids::{CatalogueEntry, NoticeKind};
     use pyo3::IntoPyObjectExt;
     use pyo3::exceptions::PyTypeError;
     use pyo3::prelude::*;

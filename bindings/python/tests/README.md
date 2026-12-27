@@ -90,6 +90,12 @@ documentation and libxml2, which rejects dates that do not exist. libxml2 and el
 decide about the regular expressions, and libxml2 and xmlschema about minima that are above
 the maximum. If they disagree about one, the test does not use it.
 
+### A reviewer is asked about every value
+
+An invented source is passed to `notices` and gets each value and data type in the file exactly once, with its
+field, facet and specification. lxml reads the values from the file. The objections of the source are
+added to the other notices and lead to the right places, and its exceptions are passed on.
+
 ### What XML cannot contain is an error
 
 A control character or a usage of three words cannot be in the file. Saving such a
@@ -107,7 +113,7 @@ document or only in one specification or facet, and changes nothing else. The te
 ### Documents behave like values
 
 A copy, a pickled document and one made from its fields or its printed form are equal to the
-original. A document cannot be changed in place, and `__replace__` changes only the given
+original. The same is true for notices and the entries of a catalogue. A document cannot be changed in place, and `__replace__` changes only the given
 field.
 
 ### Mistakes in the code raise a type error
@@ -119,8 +125,9 @@ An unknown field, a value of a wrong type and a class that is not part of the mo
 
 - **Whether a field has the right name.** The schema says what is allowed, not what it means.
 - **Whether a model meets the document.** The library does not check models.
-- **Names of IFC**, such as classes and property sets. The library does not know them, and a
-  program such as the IDS-Audit-tool has to check them.
+- **Names of IFC**, such as classes and property sets. The library does not know them. A source of another
+  package or a program such as the IDS-Audit-tool has to check them.
+- **Catalogues.** The library defines the methods but does not call them.
 - **Restrictions beyond the documentation of IDS**, such as `xs:totalDigits`. The library
   ignores them.
 - **Speed**, because tests with time limits fail at random on slow machines.

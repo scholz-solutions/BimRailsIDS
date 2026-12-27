@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::fmt;
 
 use crate::format::{Format, is_xml_char};
-use crate::model::{BaseType, Document, Restriction};
+use crate::model::{BaseType, Document, Facet, Restriction, Specification};
 use crate::node::{Node, Path, Slot};
 use crate::rules::{self, Clause, Cx, Member, Present, holds};
 
@@ -38,6 +38,8 @@ pub enum NoticeKind {
     NotAllowed,
     /// Another part has the same identifier. The file is valid, but programs may confuse them.
     Repeated,
+    /// A [`Reviewer`] objects to the value. The file is valid.
+    Objection,
 }
 
 impl NoticeKind {
@@ -49,6 +51,7 @@ impl NoticeKind {
             Self::Malformed => "malformed",
             Self::NotAllowed => "not allowed",
             Self::Repeated => "repeated",
+            Self::Objection => "objection",
         }
     }
 }
@@ -59,17 +62,39 @@ impl fmt::Display for Notice {
     }
 }
 
+/// The port for a source that knows more than the rules of IDS, e.g. the classes, properties
+/// and data types of IFC or the names that a company has agreed on.
+///
+/// Other crates implement it. The library itself contains no source.
+pub trait Reviewer {
+    /// Returns what speaks against a text in a facet, for a person, or nothing if the
+    /// text is right or the source does not know.
+    ///
+    /// `field` is the field of the facet, e.g. `property_set`, or `entity.name` in a
+    /// [`PartOf`](crate::model::PartOf). The allowed values of a restriction are asked about
+    /// one by one, each like a single value. For its other fields, `field` contains their
+    /// names, e.g. `value.base`.
+    ///
+    /// The specification names the versions of IFC, and its applicability the class.
+    fn objection(
+        &self,
+        text: &str,
+        field: &str,
+        facet: &Facet,
+        specification: &Specification,
+    ) -> Option<String>;
+}
+
 impl Document {
     /// Returns what is missing or wrong in the document, in its order.
     ///
     /// If there are none, or only those of the kind [`NoticeKind::Repeated`], the file from
     /// [`to_xml`](Self::to_xml) is valid by the schema of IDS. It also follows the rules that
-    /// only the documentation of IDS has, as far as they can be checked without knowledge of
-    /// IFC. A document with notices can still be edited and written, for example as a draft.
+    /// only the documentation of IDS has, except for those that depend on the content of IFC,
+    /// e.g. on its classes and data types. A document with notices can still be edited and
+    /// written, for example as a draft.
     ///
-    /// The library does not check whether the classes, attributes, property sets and data
-    /// types exist in IFC, and whether a value fits the data type of its property. The
-    /// IDS-Audit-tool of buildingSMART does this for a file.
+    /// With [`notices_with`](Self::notices_with), a [`Reviewer`] can check the rest.
     ///
     /// # Examples
     ///
@@ -83,22 +108,81 @@ impl Document {
     /// ```
     #[must_use]
     pub fn notices(&self) -> Vec<Notice> {
-        let mut search = Search::default();
+        self.search(None)
+    }
+
+    /// Returns the same as [`notices`](Self::notices) and the objections of a reviewer.
+    ///
+    /// The reviewer is asked about each text in a facet, except for fields that IDS does not
+    /// allow there. Its objections are of the kind [`NoticeKind::Objection`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use bimrails_ids::model::{Facet, Specification};
+    /// use bimrails_ids::{Document, Reviewer};
+    ///
+    /// /// Knows the materials that a company uses.
+    /// struct Materials(Vec<String>);
+    ///
+    /// impl Reviewer for Materials {
+    ///     fn objection(
+    ///         &self,
+    ///         text: &str,
+    ///         field: &str,
+    ///         facet: &Facet,
+    ///         _: &Specification,
+    ///     ) -> Option<String> {
+    ///         let is_name = matches!(facet, Facet::Material(_)) && field == "value";
+    ///         let is_known = self.0.iter().any(|name| name == text);
+    ///         (is_name && !is_known).then(|| format!("we have no material `{text}`"))
+    ///     }
+    /// }
+    ///
+    /// fn print(document: &Document) {
+    ///     for notice in document.notices_with(&Materials(vec!["concrete".to_owned()])) {
+    ///         println!("{notice}");
+    ///     }
+    /// }
+    /// ```
+    #[must_use]
+    pub fn notices_with(&self, reviewer: &dyn Reviewer) -> Vec<Notice> {
+        self.search(Some(reviewer))
+    }
+
+    fn search(&self, reviewer: Option<&dyn Reviewer>) -> Vec<Notice> {
+        let mut search = Search {
+            notices: Vec::new(),
+            names: HashMap::new(),
+            reviewer,
+            specification: None,
+            facet: None,
+        };
         search.node(self, &Path::Document, &Cx::default());
         search.notices
     }
 }
 
 /// The notices found so far, and what is needed for them.
-#[derive(Default)]
 struct Search<'a> {
     notices: Vec<Notice>,
     /// The texts that should be unique, with the path of the first part that has it.
     names: HashMap<&'a str, String>,
+    reviewer: Option<&'a dyn Reviewer>,
+    /// The current specification.
+    specification: Option<&'a Specification>,
+    /// The current facet, and how many names its path has.
+    facet: Option<(&'a Facet, usize)>,
 }
 
 impl<'a> Search<'a> {
     fn node(&mut self, node: &'a dyn Node, path: &Path<'_>, cx: &Cx<'_>) {
+        let own: &dyn Any = node;
+        if let Some(specification) = own.downcast_ref::<Specification>() {
+            self.specification = Some(specification);
+        } else if let Some(facet) = own.downcast_ref::<Facet>() {
+            self.facet = Some((facet, path.names().len()));
+        }
         let parts = node.parts();
         let present: Vec<Present<'_>> = (parts.iter())
             .filter_map(|(member, slot)| Some((member.name, slot.values().first()?.text())))
@@ -118,8 +202,10 @@ impl<'a> Search<'a> {
                 self.values(member, slot, path, cx);
             }
         }
-        if let Some(restriction) = (node as &dyn Any).downcast_ref() {
+        if let Some(restriction) = own.downcast_ref() {
             self.literals(restriction, path, cx.role);
+        } else if own.is::<Facet>() {
+            self.facet = None;
         }
     }
 
@@ -172,6 +258,26 @@ impl<'a> Search<'a> {
             } else {
                 self.names.insert(text, path.to_string());
             }
+        }
+        self.review(text, path);
+    }
+
+    fn review(&mut self, text: &str, path: &Path<'_>) {
+        let (Some(reviewer), Some(specification)) = (self.reviewer, self.specification) else {
+            return;
+        };
+        let Some((facet, length)) = self.facet else {
+            return;
+        };
+        let names = path.names();
+        let field = &names[length..];
+        // For a reviewer, one of several allowed values is like a single one.
+        let field = field
+            .strip_suffix(&["enumerations", "value"])
+            .unwrap_or(field);
+        let field = field.join(".");
+        if let Some(text) = reviewer.objection(text, &field, facet, specification) {
+            self.add(path, NoticeKind::Objection, text);
         }
     }
 
