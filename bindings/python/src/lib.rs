@@ -1,7 +1,7 @@
 //! Python bindings for `bimrails-ids`.
 //!
 //! This crate wraps the methods and functions of the library, and `build.rs` generates a
-//! class for each type of the model.
+//! class for each type.
 
 mod bridge;
 mod document;
@@ -11,20 +11,19 @@ mod functions;
 #[allow(
     clippy::clone_on_copy,
     clippy::large_enum_variant,
-    clippy::needless_pass_by_value,
     clippy::same_functions_in_if_condition,
     clippy::wildcard_imports,
     reason = "generated the same way for every type of the model"
 )]
 mod model {
     use bimrails_ids::model::*;
-    use bimrails_ids::{CatalogueEntry, NoticeKind};
+    use bimrails_ids::{CatalogueEntry, Notice, NoticeKind};
     use pyo3::IntoPyObjectExt;
     use pyo3::exceptions::PyTypeError;
     use pyo3::prelude::*;
     use pyo3::types::{PyDict, PyType};
 
-    use crate::bridge::{Bridge, Functions, Replacement, fields, named, repr, wrong_type};
+    use crate::bridge::{Bridge, Functions, Replacement, fields, repr, wrong_type};
 
     include!(concat!(env!("OUT_DIR"), "/model.rs"));
 }

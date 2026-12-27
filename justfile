@@ -31,7 +31,7 @@ test:
     uv run pytest bindings/python
     uv run python examples/family_house
 
-# Run all tests with more random documents
+# Run the Python tests with more random documents
 fuzz examples="1000" *args:
     uv run pytest bindings/python --examples {{ examples }} {{ args }}
 

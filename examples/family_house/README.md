@@ -32,9 +32,9 @@ model and of the models for the building services is based on the
 
 All four must also contain the storeys, with the same names.
 
-IDS cannot say "only these classes". It can only prohibit classes. That is why `house.py` has a list of classes for
-each model, and each file prohibits the classes that are only in the other lists. A class that is in no list is not
-prohibited.
+`house.py` has a list of classes for each model, and each file prohibits the classes that are only in the other lists. A
+class that is in no list is not prohibited. IDS can also say "only these classes": a specification selects everything in a
+storey with `PartOf`, and requires an `Entity` with the allowed classes. It misses objects that are in no storey.
 
 Objects without a class of their own (`IFCBUILDINGELEMENTPROXY`) are prohibited, because nobody can filter or count them.
 In the models for pipes and cables, there is one exception: such objects ask for openings in walls and slabs, with the
@@ -60,9 +60,4 @@ example leaves out to stay small.
 | No room keeps the name `Raum` (room). | `cardinality="prohibited"` |
 | Foundations name their concrete. | `Material` with a pattern |
 | Pipes belong to a system. | `PartOf` |
-| Walls, doors and windows have a cost group. | `Classification` |
-
-## Check a model
-
-The library does not check models. For that, there are programs such as
-[IfcTester](https://docs.ifcopenshell.org/ifctester.html).
+| Walls, slabs, roofs, doors and windows have a cost group. | `Classification` |

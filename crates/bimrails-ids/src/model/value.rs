@@ -1,12 +1,10 @@
-//! The values that a facet asks for.
-
 use bimrails_ids_derive::Ids;
 
 /// What a value in the model has to be: a certain text, or one of many.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Ids)]
 pub enum Value {
-    /// Exactly this text. The decimal separator is a point, and `true` and `false` are lower
-    /// case.
+    /// This text, or a number that is equal within the tolerance of IDS. The decimal separator is
+    /// a point, and `true` and `false` are lower case.
     #[ids(path = "simpleValue", format = "@class: class | @name: filled")]
     Simple(String),
     /// Any value that meets the restriction.
@@ -126,9 +124,7 @@ impl From<&str> for Enumeration {
 ///
 /// `DataTypes.md` of the IDS documentation says which one belongs to which IFC data type,
 /// e.g. `xs:double` to all numbers with decimals. It does not have the types `xs:decimal`,
-/// `xs:float` and `xs:anyURI`. The IDS-Audit-tool of buildingSMART accepts the first two only
-/// where no data type is known, e.g. for a material, and demands `xs:anyURI` for
-/// `IFCURIREFERENCE`.
+/// `xs:float` and `xs:anyURI`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Ids)]
 pub enum BaseType {
     /// A text.

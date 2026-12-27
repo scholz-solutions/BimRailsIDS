@@ -13,6 +13,7 @@ from bimrails_ids import (
     Error,
     Facet,
     Info,
+    Material,
     Restriction,
     Specification,
     Value,
@@ -70,6 +71,17 @@ def test_notices_find_all_that_is_wrong(schema: Schema, data: st.DataObject):
         assert (it.kind == "missing") == (_field(document, it.path) in {None, ()})
 
 
+@given(
+    part=st.sampled_from(["(", "[a-", "(a|", "[^b-"]),
+    count=st.sampled_from([1, 100, 100_000]),
+)
+def test_a_long_pattern_does_no_harm(part: str, count: int):
+    # Python cannot catch a stack overflow.
+    deep = Material(value=Restriction(base="xs:string", patterns=[part * count]))
+    document = Document(specifications=[Specification(requirements=[deep])])
+    assert any("patterns" in it.path for it in document.notices())
+
+
 # The elements with a value, and the fields that have it.
 VALUES = {
     "name": "name",
@@ -82,7 +94,7 @@ VALUES = {
 
 
 def _values(facet: etree._Element) -> list[tuple[str, str]]:
-    """The text and the field of each value that a facet allows, and its data type."""
+    """The text and the field of each value that a facet allows, and of its attributes."""
     values = []
     for node in find(facet, ".//ids:simpleValue | .//xs:enumeration"):
         is_single = etree.QName(node).localname == "simpleValue"
@@ -91,8 +103,8 @@ def _values(facet: etree._Element) -> list[tuple[str, str]]:
         field = VALUES[etree.QName(element).localname]
         is_inner = parent(element) is not facet
         values.append((text, f"entity.{field}" if is_inner else field))
-    if (data_type := facet.get("dataType")) is not None:
-        values.append((data_type, "data_type"))
+    names = {"dataType": "data_type"}
+    values += [(text, names.get(it, it)) for it, text in facet.items()]
     return values
 
 
@@ -127,8 +139,11 @@ def test_a_reviewer_is_asked_about_every_value(data: st.DataObject):
         parts = find(node, "ids:applicability/* | ids:requirements/*")
         for facet, part in zip(facets, parts, strict=True):
             expected.update((*it, facet, specification) for it in _values(part))
-    fields = {*VALUES.values(), "entity.name", "entity.predefined_type", "data_type"}
-    assert Counter(it for it in reviewer.questions if it[1] in fields) == expected
+    # The other parts of a restriction are fields such as `value.base`.
+    asked = [
+        it for it in reviewer.questions if "." not in it[1].removeprefix("entity.")
+    ]
+    assert Counter(asked) == expected
 
     # Its objections are added to the other notices, and lead to what it was asked about.
     texts = sorted({text for text, *_ in reviewer.questions})

@@ -7,37 +7,25 @@ use std::str::Chars;
 /// The form of a text, from the annotation `format` or the base of a restriction.
 #[derive(Clone, Copy)]
 pub(crate) enum Format {
-    /// Any text but an empty one.
+    /// Any text that is not blank.
     Filled,
-    /// The name of an IFC class.
     Class,
-    /// Upper case letters.
     Upper,
-    /// An email address.
     Email,
     /// The address of something, also a relative one.
     Uri,
-    /// A number of characters.
     Count,
-    /// A regular expression of XML Schema.
     Pattern,
-    /// A number, also with an exponent such as `1.5E3`.
     Double,
-    /// A number without an exponent.
     Decimal,
     Integer,
-    /// A date such as `2026-12-31`.
     Date,
-    /// A date and time such as `2026-12-31T09:30:00`.
     DateTime,
-    /// A time such as `09:30:00`.
     Time,
-    /// A duration such as `P1Y6M`.
     Duration,
 }
 
 impl Format {
-    /// Whether the text has the form.
     pub(crate) fn fits(self, text: &str) -> bool {
         let text = self.trim(text);
         match self {
@@ -64,8 +52,8 @@ impl Format {
         }
     }
 
-    /// The text without the white space that XML Schema ignores around it. Around a date, it
-    /// is a mistake all the same, because libxml2 does not accept it.
+    /// The text without white space around it, if that has no meaning. XML Schema also ignores it
+    /// around numbers and dates, but the forms in `DataTypes.md` do not allow it.
     fn trim(self, text: &str) -> &str {
         match self {
             Self::Uri | Self::Count => text.trim_ascii(),
@@ -73,34 +61,29 @@ impl Format {
         }
     }
 
-    /// How the first value can compare to the second one, by the rules of XML Schema.
-    ///
-    /// There are several results if the order is open: 30 days can be less or more than a
-    /// month. There is none if the form has no order, or if a text does not have it.
-    pub(crate) fn orders(self, one: &str, other: &str) -> Vec<Ordering> {
+    /// How the first value compares to the second one. There is no answer if the form has no
+    /// order, if a text does not have it, or for durations and times with a time zone.
+    pub(crate) fn compare(self, one: &str, other: &str) -> Option<Ordering> {
         if !self.fits(one) || !self.fits(other) {
-            return Vec::new();
+            return None;
         }
         let (one, other) = (self.trim(one), self.trim(other));
-        let orders = match self {
-            Self::Double => {
-                let numbers = one.parse::<f64>().ok().zip(other.parse::<f64>().ok());
-                numbers.and_then(|(one, other)| Some(vec![one.partial_cmp(&other)?]))
+        match self {
+            Self::Double => one.parse::<f64>().ok()?.partial_cmp(&other.parse().ok()?),
+            Self::Count | Self::Decimal | Self::Integer => Some(compare_decimals(one, other)),
+            Self::Date | Self::DateTime | Self::Time => {
+                let has_zone = |text| without_zone(text) != text;
+                let compare = || without_zeros(one).cmp(without_zeros(other));
+                (!has_zone(one) && !has_zone(other)).then(compare)
             }
-            Self::Count | Self::Decimal | Self::Integer => Some(vec![compare_decimals(one, other)]),
-            Self::Date | Self::DateTime | Self::Time => compare_moments(one, other),
-            Self::Duration => compare_durations(one, other),
-            Self::Filled | Self::Class | Self::Upper | Self::Email | Self::Uri | Self::Pattern => {
-                None
-            }
-        };
-        orders.unwrap_or_default()
+            _ => None,
+        }
     }
 
     /// What the text should have been.
     pub(crate) const fn name(self) -> &'static str {
         match self {
-            Self::Filled => "a text that is not empty",
+            Self::Filled => "a text that is not blank",
             Self::Class => "an IFC class in upper case such as IFCWALL",
             Self::Upper => "upper case letters such as IFCLABEL",
             Self::Email => "an email address",
@@ -120,9 +103,21 @@ impl Format {
     }
 }
 
-/// Whether XML allows the character at all, even escaped.
-pub(crate) fn is_xml_char(c: char) -> bool {
-    matches!(c, '\t' | '\n' | '\r' | ' '..='\u{fffd}' | '\u{10000}'..)
+/// A date or time without zeros at the end of the seconds, if they have a fraction. All other
+/// parts have a fixed number of digits.
+fn without_zeros(text: &str) -> &str {
+    if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        text
+    }
+}
+
+/// What is wrong if the text has a character that XML does not allow, even escaped.
+pub(crate) fn wrong_char(text: &str) -> Option<String> {
+    let is_right = |c| matches!(c, '\t' | '\n' | '\r' | ' '..='\u{fffd}' | '\u{10000}'..);
+    let wrong = text.chars().find(|c| !is_right(*c))?;
+    Some(format!("XML cannot contain the character {wrong:?}"))
 }
 
 /// The pattern `[^@]+@[^\.]+\..+` of the schema.
@@ -302,126 +297,7 @@ fn compare_decimals(one: &str, other: &str) -> Ordering {
     }
 }
 
-/// The number of days from 1 March of the year 0 to the first of a month, which is counted
-/// from January of that year.
-fn days_before(month: i128) -> i128 {
-    // Years that start in March have the leap day at their end.
-    let (year, month) = ((month - 2).div_euclid(12), (month - 2).rem_euclid(12));
-    let leap_days = year.div_euclid(4) - year.div_euclid(100) + year.div_euclid(400);
-    year * 365 + leap_days + (month * 153 + 2) / 5
-}
-
-const DAY: i128 = 24 * 60 * 60;
-
-/// A date or time.
-struct Moment<'a> {
-    /// Counted in Greenwich if there is a time zone.
-    seconds: i128,
-    /// The digits after the point.
-    fraction: &'a str,
-    has_zone: bool,
-}
-
-impl<'a> Moment<'a> {
-    /// `text` has the form of a date, a time or both.
-    fn new(text: &'a str) -> Option<Self> {
-        let numbers = |text: &str, separator| {
-            let mut parts = text.split(separator).map(str::parse);
-            let mut next = || parts.next()?.ok();
-            Some::<[i128; 3]>([next()?, next()?, next().unwrap_or(0)])
-        };
-        let local = without_zone(text);
-        let zone = &text[local.len()..];
-        let (date, time) = match local.split_once('T') {
-            Some(parts) => parts,
-            None if local.contains(':') => ("", local),
-            None => (local, ""),
-        };
-        let mut seconds = 0;
-        if !date.is_empty() {
-            let [year, month, day] = numbers(date, '-')?;
-            seconds += (days_before(year * 12 + month - 1) + day) * DAY;
-        }
-        let (time, fraction) = time.split_once('.').unwrap_or((time, ""));
-        if !time.is_empty() {
-            let [hours, minutes, rest] = numbers(time, ':')?;
-            let own = (hours * 60 + minutes) * 60 + rest;
-            // Without a date, 24:00:00 is the same as 00:00:00.
-            seconds += if date.is_empty() { own % DAY } else { own };
-        }
-        if let Some(ahead) = zone.strip_prefix(['+', '-']) {
-            let [hours, minutes, _] = numbers(ahead, ':')?;
-            let ahead = (hours * 60 + minutes) * 60;
-            seconds -= if zone.starts_with('-') { -ahead } else { ahead };
-        }
-        Some(Self {
-            seconds,
-            fraction: fraction.trim_end_matches('0'),
-            has_zone: !zone.is_empty(),
-        })
-    }
-}
-
-/// Without a time zone, a moment can be up to 14 hours earlier or later than one with it.
-fn compare_moments(one: &str, other: &str) -> Option<Vec<Ordering>> {
-    let (one, other) = (Moment::new(one)?, Moment::new(other)?);
-    let shifts: &[i128] = if one.has_zone == other.has_zone {
-        &[0]
-    } else {
-        &[-14 * 60 * 60, 14 * 60 * 60]
-    };
-    let compare = |shift: &i128| {
-        let one = (one.seconds + shift, one.fraction);
-        one.cmp(&(other.seconds, other.fraction))
-    };
-    Some(shifts.iter().map(compare).collect())
-}
-
-/// Compares durations by what they add to four dates (<https://www.w3.org/TR/xmlschema-2/#duration-order>),
-/// because months have different lengths.
-fn compare_durations(one: &str, other: &str) -> Option<Vec<Ordering>> {
-    let parts = |text: &str| {
-        let (mut months, mut seconds, mut number) = (0_i128, 0_i128, 0_i128);
-        let mut is_time = false;
-        for c in text.chars() {
-            let unit = match (c, is_time) {
-                ('0'..='9', _) => {
-                    let digit = i128::from(c.to_digit(10)?);
-                    number = number.checked_mul(10)?.checked_add(digit)?;
-                    continue;
-                }
-                ('Y', _) => (12, 0),
-                ('M', false) => (1, 0),
-                ('D', _) => (0, DAY),
-                ('H', _) => (0, 60 * 60),
-                ('M', true) => (0, 60),
-                ('S', _) => (0, 1),
-                _ => {
-                    is_time |= c == 'T';
-                    continue;
-                }
-            };
-            months = months.checked_add(number.checked_mul(unit.0)?)?;
-            seconds = seconds.checked_add(number.checked_mul(unit.1)?)?;
-            number = 0;
-        }
-        let sign = if text.starts_with('-') { -1 } else { 1 };
-        // Longer ones could overflow below.
-        let limit = i128::from(u64::MAX);
-        (months < limit && seconds < limit).then_some((months * sign, seconds * sign))
-    };
-    let (one, other) = (parts(one)?, parts(other)?);
-    let starts = [(1696, 9), (1697, 2), (1903, 3), (1903, 7)].into_iter();
-    let orders = starts.map(|(year, month)| {
-        let start = year * 12 + month - 1;
-        let end = |(months, seconds): (i128, i128)| days_before(start + months) * DAY + seconds;
-        end(one).cmp(&end(other))
-    });
-    Some(orders.collect())
-}
-
 /// Whether the text is a regular expression of XML Schema (<https://www.w3.org/TR/xmlschema-2/#regexs>).
-/// Unlike others, they have no lookaround and no lazy quantifiers.
 fn is_pattern(text: &str) -> bool {
     let mut chars = text.chars().peekable();
     skip_branches(&mut chars, 0).is_some() && chars.next().is_none()

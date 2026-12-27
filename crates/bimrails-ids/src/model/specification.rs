@@ -1,5 +1,3 @@
-//! A specification: which objects it is about and what they need.
-
 use bimrails_ids_derive::Ids;
 
 use super::Facet;

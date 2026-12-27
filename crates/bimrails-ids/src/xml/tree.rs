@@ -43,7 +43,6 @@ pub(crate) struct Element {
     pub(crate) name: Cow<'static, str>,
     /// All text directly in the element.
     pub(crate) text: String,
-    /// Attributes and child elements.
     pub(crate) children: Vec<Element>,
 }
 
@@ -83,10 +82,8 @@ impl Element {
 
 /// Parses a document into its root element.
 ///
-/// The errors are those of `quick-xml`. This module does not repair XML. It only adds what the
-/// parser does not check, but a tree needs: one root element, whose end tag is not missing.
-///
-/// `quick-xml` can accept a lone `&` as text, and it knows the names of HTML such as `&nbsp;`.
+/// Most errors are those of `quick-xml`. The others are about what it does not check, but a tree
+/// needs: a limited depth and one root element, whose end tag is not missing.
 pub(crate) fn parse(data: &[u8]) -> Result<Element, Error> {
     let text = decode(data)?;
     let mut reader = NsReader::from_str(&text);
@@ -98,7 +95,10 @@ pub(crate) fn parse(data: &[u8]) -> Result<Element, Error> {
     loop {
         let event = reader.read_event();
         let event = event.map_err(|it| error_at(&text, reader.error_position(), reason(&it)))?;
-        let Some(current) = open.last_mut() else {
+        // The markup in an explanation is lost, but not its words.
+        let explanation = open.iter().position(|it| it.name == "xs:documentation");
+        let current = explanation.unwrap_or(open.len().saturating_sub(1));
+        let Some(current) = open.get_mut(current) else {
             break;
         };
         match event {
@@ -164,7 +164,6 @@ fn decode(data: &[u8]) -> Result<Cow<'_, str>, Error> {
     text.map_err(|error| Error::new("XML", error.to_string()))
 }
 
-/// What the parser says about an error.
 fn reason(error: &quick_xml::Error) -> String {
     // Only the source of the error says what is wrong.
     let source = error.source().map(ToString::to_string);

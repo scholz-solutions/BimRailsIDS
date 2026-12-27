@@ -7,10 +7,8 @@
 //! | enum with content | class with a subclass for each variant |
 //! | value list | `str`; the documentation of a field names the texts of its list |
 //!
-//! The entry of a catalogue gets a class in the same way, but is no part of the model.
-//!
-//! It also generates the module with all classes, and `functions`, which selects the type of
-//! the model that belongs to a class.
+//! The entry of a catalogue and the notice get classes in the same way, but are no parts of
+//! the model.
 //!
 //! The wrapper of `Facet` is called `PyFacet` in Rust and `Facet` in Python. The
 //! trait `Bridge` in `src/bridge.rs` defines the Python type of each field and
@@ -18,7 +16,7 @@
 
 use std::collections::HashMap;
 use std::error::Error;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use proc_macro2::TokenStream;
@@ -42,34 +40,29 @@ fn main() -> Result<(), Box<dyn Error>> {
         paths.push(entry?.path());
     }
     paths.sort();
-    let mut items = Vec::new();
-    for path in paths {
-        items.extend(items_of(&path)?);
-    }
-    let enums = items.iter().filter_map(|item| match item {
+    let model = items_of(&paths)?;
+    let others = items_of(&["catalogue.rs", "notices.rs"].map(|file| library.join(file)))?;
+    let enums = model.iter().chain(&others).filter_map(|item| match item {
         Item::Enum(item) => Some((item.ident.to_string(), texts(item))),
         _ => None,
     });
     let enums: Enums = enums.collect();
-    let (mut code, parts) = classes(&items, &enums);
-    let entries = items_of(&library.join("catalogue.rs"))?;
-    let (entry_code, entries) = classes(&entries, &enums);
-    code.extend(entry_code);
-    for item in items_of(&library.join("notices.rs"))? {
-        if let Item::Enum(item) = item {
-            code.extend(names_of(&item));
-        }
-    }
-    code.extend(module(parts.iter().chain(&entries)));
+    let (mut code, parts) = classes(&model, &enums);
+    let (other_code, others) = classes(&others, &enums);
+    code.extend(other_code);
+    code.extend(module(parts.iter().chain(&others)));
     code.extend(functions(&parts));
     let path = Path::new(&env::var("OUT_DIR")?).join("model.rs");
     fs::write(path, code.to_string())?;
     Ok(())
 }
 
-/// The public types in a file, and which of them can be made of a text.
-fn items_of(path: &Path) -> Result<Vec<Item>, Box<dyn Error>> {
-    let mut items = syn::parse_file(&fs::read_to_string(path)?)?.items;
+/// The public types in the files, and which of them can be made of a text.
+fn items_of(paths: &[PathBuf]) -> Result<Vec<Item>, Box<dyn Error>> {
+    let mut items = Vec::new();
+    for path in paths {
+        items.extend(syn::parse_file(&fs::read_to_string(path)?)?.items);
+    }
     items.retain(|item| match item {
         Item::Impl(_) => made_of_text(item).is_some(),
         Item::Struct(ItemStruct { vis, .. }) | Item::Enum(ItemEnum { vis, .. }) => {
@@ -101,7 +94,11 @@ fn classes<'a>(items: &'a [Item], enums: &Enums) -> (TokenStream, Vec<&'a Ident>
             }
             Item::Enum(item) if is_choice(item) => (&item.ident, choice(item)),
             Item::Enum(item) => {
-                code.extend(value_list(item));
+                code.extend(if is_open(item) {
+                    value_list(item)
+                } else {
+                    kinds(item)
+                });
                 continue;
             }
             _ => continue,
@@ -140,8 +137,8 @@ fn structure(item: &ItemStruct, enums: &Enums, is_of_text: bool) -> TokenStream 
             #[new]
             #[pyo3(signature = (*, #(#names #defaults),*))]
             #[allow(clippy::too_many_arguments, reason = "keywords in Python")]
-            fn new(#(#names: <#types as Bridge>::Object),*) -> PyResult<Self> {
-                Ok(Self(#name { #(#names: Bridge::from_python(#names)?),* }))
+            fn new(#(#names: <#types as Bridge>::Object),*) -> Self {
+                Self(#name { #(#names: Bridge::from_python(#names)),* })
             }
 
             /// Returns a copy with changed fields, as `copy.replace` does.
@@ -150,8 +147,8 @@ fn structure(item: &ItemStruct, enums: &Enums, is_of_text: bool) -> TokenStream 
             fn __replace__(
                 &self,
                 #(#names: Replacement<<#types as Bridge>::Object>),*
-            ) -> PyResult<Self> {
-                Ok(Self(#name { #(#names: #names.or(&self.0.#names)?),* }))
+            ) -> Self {
+                Self(#name { #(#names: #names.or(&self.0.#names)),* })
             }
 
             #methods
@@ -164,8 +161,8 @@ fn structure(item: &ItemStruct, enums: &Enums, is_of_text: bool) -> TokenStream 
                 #class(self)
             }
 
-            fn from_python(value: #class) -> PyResult<Self> {
-                Ok(value.0)
+            fn from_python(value: #class) -> Self {
+                value.0
             }
         }
     }
@@ -193,7 +190,7 @@ fn from_text(class: &Ident, name: &Ident) -> TokenStream {
                 } else if let Ok(text) = object.extract::<String>() {
                     Ok(Self(#name::from(text.as_str())))
                 } else {
-                    Err(PyTypeError::new_err(wrong_type(&object, #python)?))
+                    Err(wrong_type(&object, &[#python, "str"])?)
                 }
             }
         }
@@ -294,18 +291,28 @@ fn value_list(item: &ItemEnum) -> TokenStream {
                 self.as_str().to_owned()
             }
 
-            fn from_python(value: String) -> PyResult<Self> {
-                Ok(Self::from(value.as_str()))
+            fn from_python(value: String) -> Self {
+                Self::from(value.as_str())
             }
         }
     }
 }
 
-/// Converts the kinds of a notice, whose names are a `Literal` in Python.
-fn names_of(item: &ItemEnum) -> TokenStream {
+/// Lists the kinds of a notice, whose names are a `Literal` in Python.
+fn kinds(item: &ItemEnum) -> TokenStream {
     let name = &item.ident;
-    let variants = item.variants.iter().map(|variant| &variant.ident);
-    quote!(named!(#name: #(#variants)*);)
+    let variants: Vec<_> = item.variants.iter().map(|variant| &variant.ident).collect();
+    quote! {
+        pub const KINDS: &[#name] = &[#(#name::#variants),*];
+
+        #[cfg(feature = "stubs")]
+        pub const KINDS_HINT: pyo3::inspect::PyStaticExpr = pyo3::type_hint_subscript!(
+            pyo3::type_hint_identifier!("typing", "Literal"),
+            #(pyo3::inspect::PyStaticExpr::Constant {
+                value: pyo3::inspect::PyStaticConstant::Str(#name::#variants.as_str()),
+            }),*
+        );
+    }
 }
 
 /// Generates a class for a choice, with a subclass for each variant. The content of a
@@ -320,6 +327,14 @@ fn choice(item: &ItemEnum) -> TokenStream {
     let variants = item.variants.iter();
     let variants = variants.filter_map(|it| Some((&it.ident, &it.fields.iter().next()?.ty)));
     let (idents, types): (Vec<_>, Vec<_>) = variants.unzip();
+    let contents = types.iter().filter_map(|ty| names(ty).pop());
+    let contents = contents.map(|name| {
+        if name == "String" {
+            "str".to_owned()
+        } else {
+            name
+        }
+    });
     let variant_docs = item.variants.iter().map(|it| self::docs(&it.attrs));
     quote! {
         #docs
@@ -364,7 +379,7 @@ fn choice(item: &ItemEnum) -> TokenStream {
                 } #(else if let Ok(value) = object.extract() {
                     Ok(Self::#idents { value })
                 })* else {
-                    Err(PyTypeError::new_err(wrong_type(&object, #python)?))
+                    Err(wrong_type(&object, &[#python, #(#contents),*])?)
                 }
             }
         }
@@ -378,26 +393,22 @@ fn choice(item: &ItemEnum) -> TokenStream {
                 }
             }
 
-            fn from_python(value: #class) -> PyResult<Self> {
-                Ok(match value {
-                    #(#class::#idents { value } => Self::#idents(Bridge::from_python(value)?)),*
-                })
+            fn from_python(value: #class) -> Self {
+                match value {
+                    #(#class::#idents { value } => Self::#idents(Bridge::from_python(value))),*
+                }
             }
         }
     }
 }
 
-/// Generates the module.
 fn module<'a>(types: impl Iterator<Item = &'a &'a Ident>) -> TokenStream {
     let classes = types.map(|name| format_ident!("Py{name}"));
     quote! {
-        /// Native extension module `bimrails_ids._core`.
         #[pymodule]
         mod _core {
             #[pymodule_export]
             use super::{#(#classes),*};
-            #[pymodule_export]
-            use crate::document::PyNotice;
             #[pymodule_export]
             use crate::functions::{edit, find_all};
         }
@@ -429,14 +440,34 @@ fn is_choice(item: &ItemEnum) -> bool {
     variants.any(|variant| option(&variant.attrs, "path").is_some())
 }
 
-/// The texts of a value list. A choice has none.
+/// Whether the enum is a list that a file can also have other texts for.
+fn is_open(item: &ItemEnum) -> bool {
+    let mut variants = item.variants.iter();
+    variants.any(|variant| option(&variant.attrs, "value").is_some())
+}
+
+/// The texts of a list with their documentation. A choice has none.
 fn texts(item: &ItemEnum) -> Vec<(String, String)> {
+    let is_kind = !is_open(item) && !is_choice(item);
     let variants = item.variants.iter();
     let texts = variants.filter_map(|variant| {
-        let text = option(&variant.attrs, "value")?;
+        // The name of a kind has the words of its variant, e.g. `not allowed`.
+        let kind = || is_kind.then(|| words(&variant.ident));
+        let text = option(&variant.attrs, "value").or_else(kind)?;
         Some((text, doc_text(&variant.attrs)?.trim().replace('\n', "")))
     });
     texts.collect()
+}
+
+fn words(name: &Ident) -> String {
+    let mut words = String::new();
+    for c in name.to_string().chars() {
+        if c.is_uppercase() && !words.is_empty() {
+            words.push(' ');
+        }
+        words.extend(c.to_lowercase());
+    }
+    words
 }
 
 /// The text of an option in `#[ids(name = "…")]`.

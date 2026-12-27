@@ -1,5 +1,3 @@
-//! The document and the information about it.
-
 use bimrails_ids_derive::Ids;
 
 use super::Specification;
@@ -34,7 +32,7 @@ pub struct Info {
     /// Email address of the author.
     #[ids(path = "author", format = "email")]
     pub author: Option<String>,
-    /// Date of the document, e.g. `2026-12-31`.
+    /// Date of publication, e.g. `2026-12-31`.
     #[ids(path = "date", format = "date")]
     pub date: Option<String>,
     /// Why the information is required, e.g. `Quantity take-off`.
@@ -47,9 +45,6 @@ pub struct Info {
 
 impl Document {
     /// Changes every value of type `T` in the document, at any depth.
-    ///
-    /// `T` is the type of the closure's parameter. Inner values are changed before the
-    /// values that contain them.
     ///
     /// # Examples
     ///
@@ -66,12 +61,10 @@ impl Document {
     /// }
     /// ```
     pub fn edit<T: Part>(&mut self, change: impl FnMut(&mut T)) {
-        edit(self, change);
+        node::edit(self, change);
     }
 
     /// Returns all values of type `T` in the document, at any depth.
-    ///
-    /// Inner values come before the values that contain them.
     ///
     /// # Examples
     ///
@@ -86,38 +79,6 @@ impl Document {
     /// ```
     #[must_use]
     pub fn find_all<T: Part>(&self) -> Vec<&T> {
-        find_all(self)
+        node::find_all(self)
     }
-}
-
-/// Changes every value of type `T` in a document or a part of one, at any depth.
-///
-/// This includes `within` itself. For a document, it does the same as [`Document::edit`].
-///
-/// # Examples
-///
-/// Only the properties that one specification requires:
-///
-/// ```
-/// use bimrails_ids::edit;
-/// use bimrails_ids::model::{Property, Specification};
-///
-/// fn require_metres(specification: &mut Specification) {
-///     for facet in &mut specification.requirements {
-///         edit(facet, |property: &mut Property| {
-///             property.data_type = Some("IFCLENGTHMEASURE".to_owned());
-///         });
-///     }
-/// }
-/// ```
-pub fn edit<T: Part>(within: &mut dyn Part, mut change: impl FnMut(&mut T)) {
-    node::edit(within, &mut change);
-}
-
-/// Returns all values of type `T` in a document or a part of one, at any depth.
-///
-/// This includes `within` itself. The order is that of [`Document::find_all`].
-#[must_use]
-pub fn find_all<T: Part>(within: &dyn Part) -> Vec<&T> {
-    node::find(within)
 }

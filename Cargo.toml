@@ -12,8 +12,6 @@ license = "MIT OR Apache-2.0"
 keywords = ["bim", "buildingsmart", "ids", "ifc", "xml"]
 categories = ["encoding", "parser-implementations"]
 
-# Versions of all dependencies, used by the crates with `workspace = true`;
-# each crate adds the features it needs.
 [workspace.dependencies]
 bimrails-ids = { path = "crates/bimrails-ids", version = "0.1.0" }
 bimrails-ids-derive = { path = "crates/bimrails-ids-derive", version = "=0.1.0" }  # generates code that uses private items

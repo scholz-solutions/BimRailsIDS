@@ -1,5 +1,3 @@
-//! The facets, which select objects of an IFC model or require something of them.
-
 use bimrails_ids_derive::Ids;
 
 use super::Value;

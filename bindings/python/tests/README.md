@@ -1,7 +1,7 @@
 # Tests
 
-A client says in an IDS file what a model needs, and a checker decides by it whether a
-model is accepted. These tests check that both can rely on the file: nothing in it gets lost,
+A client says in an IDS file what a model needs, and a checker uses it to decide
+whether a model is accepted. These tests check that both can rely on the file: nothing in it gets lost,
 its errors are found, and the result follows the official schema. The [documentation of the format](../../../docs/ids/README.md) explains the terms.
 
 ## Running the tests
@@ -28,7 +28,7 @@ on another computer.
 ## Rules for new tests
 
 - **Use Hypothesis only.** [Hypothesis](https://hypothesis.readthedocs.io) draws files
-  from the official schema and searches for one that breaks a rule. Handwritten
+  and documents, and searches for one that breaks a rule. Handwritten
   examples only cover the cases that somebody thought of.
 - **Test what matters to users**, in the words of the domain. A test that can only be
   explained with the code does not belong here.
@@ -59,7 +59,8 @@ text. This covers UTF-8, UTF-16 and Latin-1, comments, and files with and withou
 ### Unknown content does no harm
 
 The test adds up to five elements, attributes and texts that IDS does not have. The library
-ignores them and reads the rest as before.
+ignores them and reads the rest as before. Of a repeated element, it reads the first one, and
+of an explanation with markup, all words.
 
 ### Small errors in the XML are accepted
 
@@ -69,7 +70,8 @@ a lone `&` in a text, `--` in a comment and text after the end.
 ### A damaged file does no harm
 
 A file that ends too early causes an error, and so does another version such as 0.9.7. The
-library does not repair XML: it passes on the errors of the XML parser. Any other damage
+library does not repair XML: it passes on the errors of the XML parser. Elements that are
+nested too deeply are an error, because Python cannot catch a stack overflow. Any other damage
 causes an error too, or the rest is read and can be saved.
 
 ## Checking a file
@@ -90,9 +92,13 @@ documentation and libxml2, which rejects dates that do not exist. libxml2 and el
 decide about the regular expressions, and libxml2 and xmlschema about minima that are above
 the maximum. If they disagree about one, the test does not use it.
 
+### A long pattern does no harm
+
+`notices` reports a wrong pattern with thousands of open brackets instead of ending the program.
+
 ### A reviewer is asked about every value
 
-An invented reviewer is passed to `notices` and gets each value and data type in the file exactly
+An invented reviewer is passed to `notices` and gets each value and attribute of a facet in the file exactly
 once, with its field, facet and specification. lxml reads the values from the file. The
 objections are added to the other notices, and their paths lead to the text, field and facet that
 the reviewer was asked about. If it raises an exception, so does `notices`.
@@ -129,6 +135,5 @@ An unknown field, a value of a wrong type and a class that is not part of the mo
 - **Names of IFC**, such as classes and property sets. The library does not know them. A
   reviewer or a program such as the IDS-Audit-tool has to check them.
 - **Catalogues.** The library defines the methods but does not call them.
-- **Restrictions beyond the documentation of IDS**, such as `xs:totalDigits`. The library
-  ignores them.
+- **The kinds and the order of the notices**, except for `missing`, `repeated` and `objection`.
 - **Speed**, because tests with time limits fail at random on slow machines.

@@ -1,4 +1,4 @@
-//! The methods of the class `Document` and what they return. They release the GIL, so that
+//! The methods of the classes `Document` and `Notice`. They release the GIL, so that
 //! other Python threads can run, unless they call Python themselves.
 
 use std::cell::RefCell;
@@ -6,30 +6,30 @@ use std::error::Error;
 use std::ptr;
 
 use bimrails_ids::model::{Facet, Specification};
-use bimrails_ids::{Document, Notice, NoticeKind, Reviewer};
+use bimrails_ids::{Document, Reviewer};
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyRuntimeError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::pybacked::PyBackedBytes;
-use pyo3::types::{PyBytes, PyDict};
+use pyo3::types::PyBytes;
 
-use crate::bridge::{Bridge, Name, Tuple, error, fields, repr};
-use crate::model::PyDocument;
+use crate::bridge::{Bridge, Tuple, error};
+use crate::model::{PyDocument, PyNotice};
 
 #[pymethods]
 impl PyDocument {
     /// Reads an IDS document.
     ///
-    /// Nothing is required. Elements can be in any order. Unknown elements, such as those of a
-    /// vendor, and comments are ignored, and missing when the document is written again. If an
-    /// element that may occur once is repeated, the first one counts. Values that IDS does not
-    /// allow are kept.
+    /// Every field can be missing, and elements can be in any order. Unknown elements, unknown
+    /// attributes and comments are ignored, and missing when the document is written again. If the
+    /// model has room for only one of several elements, the first one counts. Values that IDS does
+    /// not allow are kept.
     ///
-    /// Errors in the XML are not repaired. Only a lone `&` in a text is accepted. Entities that a
-    /// DOCTYPE defines are not supported.
+    /// Errors in the XML are not repaired. The parser tolerates a few, e.g. a lone `&` in a text.
+    /// Entities that a DOCTYPE defines are not supported.
     ///
     /// Args:
-    ///     data: The bytes of the file, which say themselves which encoding they have.
+    ///     data: The bytes of the file. The method finds out their encoding.
     ///
     /// Raises:
     ///     Error: The file is truncated, is not correct XML, is not IDS or is nested too deeply, its
@@ -53,13 +53,13 @@ impl PyDocument {
     /// Raises:
     ///     Error: XML cannot represent the content. This is the case for characters that
     ///         XML does not allow, such as most control characters, for an IFC version that is
-    ///         empty or contains a space, and for a usage outside of IDS that is not two words.
+    ///         empty or contains white space, and for a usage outside of IDS that is not two words.
     fn to_xml<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
         let text = py.detach(|| self.0.to_xml()).map_err(error)?;
         Ok(PyBytes::new(py, text.as_bytes()))
     }
 
-    /// Returns what is missing or wrong in the document, in its order.
+    /// Returns what is missing or wrong in the document.
     ///
     /// If there are none, or only those of the kinds `repeated` and `objection`, the file from
     /// `to_xml` is valid by the schema of IDS. It also follows the rules that only the
@@ -157,69 +157,9 @@ impl Reviewer for PyReviewer<'_> {
     }
 }
 
-/// Something in a document that a person should look at.
-///
-/// `Document.notices` says with it what is missing or wrong.
-#[pyclass(frozen, eq, hash, name = "Notice", module = "bimrails_ids")]
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub struct PyNotice(Notice);
-
-/// The fields of a notice.
-const FIELDS: [&str; 3] = ["path", "kind", "text"];
-
 #[pymethods]
 impl PyNotice {
-    #[new]
-    #[pyo3(signature = (*, path, kind, text))]
-    fn new(path: String, kind: Name<NoticeKind>, text: String) -> Self {
-        let kind = kind.0;
-        Self(Notice { path, kind, text })
-    }
-
-    fn __getnewargs_ex__<'py>(slf: &Bound<'py, Self>) -> PyResult<((), Bound<'py, PyDict>)> {
-        Ok(((), fields(slf.as_any(), &FIELDS)?))
-    }
-
-    /// The path of the field, e.g. `specifications[0].requirements[1].data_type`. Indices
-    /// start at 0.
-    #[getter]
-    fn path(&self) -> &str {
-        &self.0.path
-    }
-
-    /// What it is about.
-    ///
-    /// - `missing`: IDS requires the field
-    /// - `malformed`: the value is not written as it has to be, e.g. a date as
-    ///   `31.12.2026`
-    /// - `not allowed`: IDS does not allow the value here
-    /// - `repeated`: another part has the same identifier. The file is valid, but programs may
-    ///   confuse them.
-    /// - `objection`: a `Reviewer` objects to the value
-    #[getter]
-    fn kind(&self) -> Name<NoticeKind> {
-        Name(self.0.kind)
-    }
-
-    /// The notice for a person, e.g. `must be a date such as 2026-12-31`.
-    #[getter]
-    fn text(&self) -> &str {
-        &self.0.text
-    }
-
     fn __str__(&self) -> String {
         self.0.to_string()
-    }
-
-    fn __copy__(slf: Py<Self>) -> Py<Self> {
-        slf
-    }
-
-    fn __deepcopy__(slf: Py<Self>, _memo: &Bound<'_, PyAny>) -> Py<Self> {
-        slf
-    }
-
-    fn __repr__(slf: &Bound<'_, Self>) -> PyResult<String> {
-        repr(slf.as_any(), &FIELDS)
     }
 }

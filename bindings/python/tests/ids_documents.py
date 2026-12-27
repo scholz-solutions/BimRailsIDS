@@ -20,7 +20,7 @@ Component: TypeAlias = Any
 # How much of its optional content an element gets, in tenths.
 FILL = st.sampled_from([1, 5, 9])
 
-# All characters of XML 1.0, with a preference for those with a special meaning.
+# Characters of XML 1.0, with a preference for those with a special meaning.
 TEXT = st.text(
     st.sampled_from("aB0&<>\"' \t\n\r\u00a0ä€😀")
     | st.characters(
@@ -39,8 +39,7 @@ PREFIXES = st.sampled_from([(None, "xs"), ("ids", "xs"), ("i", "xsd"), ("ids", N
 
 BASES = ["string", "double", "integer", "boolean", "date", "dateTime", "time"]
 BASES += ["duration", "decimal", "float", "anyURI", "token"]
-# What `DataTypes.md` of the IDS documentation lists for a restriction. The schema of IDS
-# allows everything that XML Schema has, and also a limit that is there twice.
+# The limits in `DataTypes.md` of IDS. The schema allows all those of XML Schema.
 LIMITS = ["minInclusive", "minExclusive", "maxInclusive", "maxExclusive"]
 LENGTHS = ["length", "minLength", "maxLength"]
 SEVERAL = ["enumeration", "pattern"]
@@ -68,7 +67,6 @@ def _primitives(name: str) -> st.SearchStrategy[str]:
 
 @cache
 def _values(simple: Component) -> st.SearchStrategy[str]:
-    """Valid values of a simple type."""
     if isinstance(simple, XsdUnion):
         return st.one_of([_values(member) for member in simple.member_types])
     if isinstance(simple, XsdList):
@@ -96,7 +94,6 @@ class _Builder:
         return self.draw(st.integers(0, 9)) >= 10 - fill
 
     def element(self, node: etree._Element, declaration: Component) -> None:
-        """Fills an element."""
         if node.tag == RESTRICTION:
             self.restriction(node)
             return

@@ -9,7 +9,7 @@ This documentation explains what the files are for and what they contain. The so
 developer guide and the test cases (branch `development`, 2026-12-23). Other sources are linked where
 they are used. Where this documentation interprets a source, it says "our reading".
 
-1. [Setting](context.md): the contracts, standards and authorities around IDS
+1. [Context](context.md): who uses the files, and which contracts and standards are around them
 2. [Structure](structure.md): the parts of a file, and the rules that the schema does not contain
 
 ## The basic idea
@@ -102,4 +102,4 @@ version. It is optional, and the library reads a file without it as 1.0.
 | data type | Datentyp | kind of a value in IFC, e.g. `IFCLABEL` | `Property.data_type` |
 | milestone | Meilenstein | when the information is needed | `Info.milestone` |
 
-The German terms are our translation. IDS has no official German version that we know of.
+The German terms are not official.
