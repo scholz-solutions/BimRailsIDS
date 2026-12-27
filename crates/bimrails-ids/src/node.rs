@@ -21,7 +21,6 @@ pub(crate) trait Node: Any {
         Vec::new()
     }
 
-    /// The same values for editing.
     fn parts_mut(&mut self) -> Vec<&mut dyn Slot> {
         Vec::new()
     }
@@ -61,7 +60,7 @@ pub(crate) trait Field {
 }
 
 impl<T: Node> Field for T {
-    const HOLDS: Holds = Holds::Always;
+    const HOLDS: Holds = Holds::One;
 }
 
 impl<T: Node> Slot for T {
@@ -102,11 +101,33 @@ impl<T: Node> Slot for Vec<T> {
     }
 }
 
-/// Calls `change` for every value of type `T` in `node`, including `node` itself. Inner
-/// values come first, so that a value inserted by `change` is not changed again.
-pub(crate) fn edit<T: Part>(node: &mut dyn Node, change: &mut dyn FnMut(&mut T)) {
+/// Changes every value of type `T` in a document or a part of one, at any depth.
+///
+/// This includes `within` itself.
+///
+/// # Examples
+///
+/// Only the properties that one specification requires:
+///
+/// ```
+/// use bimrails_ids::edit;
+/// use bimrails_ids::model::{Property, Specification};
+///
+/// fn require_metres(specification: &mut Specification) {
+///     for facet in &mut specification.requirements {
+///         edit(facet, |property: &mut Property| {
+///             property.data_type = Some("IFCLENGTHMEASURE".to_owned());
+///         });
+///     }
+/// }
+/// ```
+pub fn edit<T: Part>(within: &mut dyn Part, mut change: impl FnMut(&mut T)) {
+    edit_in(within, &mut change);
+}
+
+fn edit_in<T: Part>(node: &mut dyn Node, change: &mut dyn FnMut(&mut T)) {
     for value in node.parts_mut().into_iter().flat_map(Slot::values_mut) {
-        edit(value, change);
+        edit_in(value, change);
     }
     let node: &mut dyn Any = node;
     if let Some(value) = node.downcast_mut() {
@@ -114,12 +135,18 @@ pub(crate) fn edit<T: Part>(node: &mut dyn Node, change: &mut dyn FnMut(&mut T))
     }
 }
 
-/// Returns every value of type `T` in `node`, including `node` itself, in the order of
-/// [`edit`].
-pub(crate) fn find<T: Part>(node: &dyn Node) -> Vec<&T> {
+/// Returns all values of type `T` in a document or a part of one, at any depth.
+///
+/// This includes `within` itself.
+#[must_use]
+pub fn find_all<T: Part>(within: &dyn Part) -> Vec<&T> {
+    find_in(within)
+}
+
+fn find_in<T: Part>(node: &dyn Node) -> Vec<&T> {
     let parts = node.parts().into_iter();
     let values = parts.flat_map(|(_, slot)| slot.values());
-    let mut found: Vec<_> = values.flat_map(find).collect();
+    let mut found: Vec<_> = values.flat_map(find_in).collect();
     let node: &dyn Any = node;
     found.extend(node.downcast_ref::<T>());
     found

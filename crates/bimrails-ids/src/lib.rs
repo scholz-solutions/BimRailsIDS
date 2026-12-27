@@ -62,6 +62,6 @@ mod xml;
 
 pub use catalogue::{Catalogue, CatalogueEntry};
 pub use error::Error;
-pub use model::{Document, edit, find_all};
-pub use node::Part;
+pub use model::Document;
+pub use node::{Part, edit, find_all};
 pub use notices::{Notice, NoticeKind, Reviewer};

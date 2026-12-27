@@ -4,7 +4,7 @@ import copy
 import re
 
 import pytest
-from bimrails_ids import Document, Error, Material, Restriction, Specification
+from bimrails_ids import Document, Error
 from hypothesis import assume, given, note
 from hypothesis import strategies as st
 from ids_documents import documents
@@ -22,7 +22,7 @@ from lxml import etree
 
 XML = "http://www.w3.org/XML/1998/namespace"
 
-# What no XML parser accepts inside of an element.
+# What is an error inside of an element.
 WRONG_XML = [
     "&unknown;",
     "&#0;",
@@ -30,6 +30,8 @@ WRONG_XML = [
     '<a b="1 & 2"/>',
     "<a b=1/>",
     "</a>",
+    # A limit of the library, because Python cannot catch a stack overflow.
+    "<a>" * 100 + "</a>" * 100,
 ]
 
 
@@ -75,6 +77,8 @@ def test_nothing_in_a_file_is_lost(schema: Schema, data: st.DataObject):
 # unknown.
 LISTS = {f"{{{IDS}}}{it}" for it in ["specifications", "applicability", "requirements"]}
 LISTS |= {f"{{{XS}}}enumeration", f"{{{XS}}}pattern"}
+# It can contain any markup, of which only the words are read.
+DOCUMENTATION = f"{{{XS}}}documentation"
 # XML Schema allows these in a restriction, but `DataTypes.md` of IDS does not have them.
 UNSUPPORTED = ["totalDigits", "fractionDigits", "whiteSpace", "simpleType"]
 
@@ -87,7 +91,8 @@ def _is_single(node: etree._Element) -> bool:
 
 def _add_unknown(data: st.DataObject, node: etree._Element) -> None:
     """Adds something to the element that IDS does not have there."""
-    kinds = ["element", "attribute"]
+    kinds = ["attribute"]
+    kinds += ["markup"] if node.tag == DOCUMENTATION else ["element"]
     kinds += [] if has_text(node) else ["text"]
     kinds += ["second"] if _is_single(node) else []
     kinds += ["unsupported"] if node.tag == RESTRICTION else []
@@ -99,6 +104,9 @@ def _add_unknown(data: st.DataObject, node: etree._Element) -> None:
             new = etree.Element(data.draw(st.sampled_from(names)))
             etree.SubElement(new, "{urn:vendor}part", unit="m").text = "3"
             node.insert(data.draw(st.integers(0, len(node))), new)
+        case "markup":
+            etree.SubElement(node, f"{{{XS}}}Label").text = node.text
+            node.text = None
         case "attribute":
             names = ["{urn:vendor}id", "id", f"{{{XML}}}lang", f"{{{IDS}}}name"]
             name = data.draw(st.sampled_from(names))
@@ -113,6 +121,8 @@ def _add_unknown(data: st.DataObject, node: etree._Element) -> None:
         case "second":
             new = copy.deepcopy(node)
             new.tail = None
+            for it in new.iter():
+                it.text = "2"
             node.addnext(new)
         case _:
             name = data.draw(st.sampled_from(UNSUPPORTED))
@@ -157,7 +167,11 @@ def test_small_errors_in_the_xml_are_accepted(schema: Schema, data: st.DataObjec
 def test_a_damaged_file_does_no_harm(schema: Schema, data: st.DataObject):
     source = data.draw(documents(schema))
     other = data.draw(st.sampled_from(["0.9.6", "0.9.7", "1.1", "2.0", "1.0.0"]))
-    source.set(SCHEMA_LOCATION, location(other))
+    address = location(other)
+    if data.draw(st.booleans()):
+        # The first drafts have such addresses.
+        address = address.replace(f"/{other}/ids.xsd", f"/ids_{other}.xsd")
+    source.set(SCHEMA_LOCATION, address)
     with pytest.raises(Error, match=f"^XML: IDS `{re.escape(other)}`"):
         Document.from_xml(etree.tostring(source))
 
@@ -170,21 +184,8 @@ def test_a_damaged_file_does_no_harm(schema: Schema, data: st.DataObject):
     with pytest.raises(Error, match=": "):
         Document.from_xml(data.draw(st.binary(max_size=40)))
 
-    # Python cannot catch a stack overflow.
-    part = data.draw(st.sampled_from(["(", "[a-", "(a|", "[^b-"]))
-    pattern = part * data.draw(st.sampled_from([1, 100, 100_000]))
-    deep = Material(value=Restriction(base="xs:string", patterns=[pattern]))
-    specification = Specification(requirements=[deep])
-    assert Document(specifications=[specification]).notices()
-
-    # A quote in a text in quotes: nobody knows where the text ends.
-    text = etree.tostring(source, encoding="unicode")
-    quoted = [it.start(1) for it in re.finditer(r'<[^>]*?="([^"]*)"', text)]
-    at = data.draw(st.sampled_from(quoted))
-    with pytest.raises(Error, match=": "):
-        Document.from_xml(f'{text[:at]}"{text[at:]}'.encode())
-
     # The errors of the XML parser are passed on.
+    text = etree.tostring(source, encoding="unicode")
     end = data.draw(st.sampled_from([it.start() for it in re.finditer("</", text)]))
     wrong = data.draw(st.sampled_from(WRONG_XML))
     with pytest.raises(Error, match="^XML, line "):

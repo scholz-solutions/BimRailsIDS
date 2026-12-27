@@ -216,7 +216,7 @@ RULES = {
                     property_set="Pset_WindowCommon",
                     name="SecurityRating",
                     value=ids.Restriction(
-                        base="xs:string", patterns=["RC ([12] N|[1-3])"]
+                        base="xs:string", patterns=["RC ([12] N|[23])"]
                     ),
                     data_type="IFCLABEL",
                     cardinality="optional",

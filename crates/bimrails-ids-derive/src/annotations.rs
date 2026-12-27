@@ -1,6 +1,4 @@
-//! The `#[ids(...)]` annotations of fields and variants, and the table entries made
-//! from them: a `crate::rules::Member` for the meaning and a `crate::xml::binding::Binding`
-//! for the location in the XML.
+//! The `#[ids(...)]` annotations of fields and variants, and the table entries made from them.
 
 use darling::util::{Flag, Override};
 use darling::{FromDeriveInput, FromField, FromVariant, ast};
@@ -31,8 +29,7 @@ pub(crate) struct Field {
     /// one counts as `1`.
     path: Option<String>,
     /// Name for the use of the value here, e.g. `requirements`. Conditions inside the value
-    /// test it with `@requirements`. Nothing checks it, so a condition with a misspelt role
-    /// never holds.
+    /// test it with `@requirements`.
     role: Option<String>,
     /// The attribute holds several values, separated by spaces.
     list: Flag,
@@ -79,13 +76,18 @@ pub(crate) fn words(text: &str) -> TokenStream {
     quote!(&[#(#words),*])
 }
 
-/// The names of a path.
-fn path(text: &str) -> TokenStream {
-    let names = text.split('/');
-    quote!(&[#(#names),*])
+/// The location in the XML of the values of type `ty`.
+fn location(path: &str, ty: &TokenStream) -> TokenStream {
+    let (above, last) = path.rsplit_once('/').unwrap_or(("", path));
+    let above = above.split_terminator('/');
+    quote! {
+        above: &[#(#above),*],
+        last: #last,
+        inner: <#ty as crate::xml::binding::Bindings>::BINDINGS,
+        texts: <#ty as crate::xml::binding::Bindings>::TEXTS,
+    }
 }
 
-/// The `crate::format::Format`s of an annotation.
 fn format(text: Option<&str>, fields: &[String], span: Span) -> Tokens {
     valued(text, fields, |text| {
         let (first, rest) = text.split_at_checked(1).unwrap_or_default();
@@ -101,7 +103,7 @@ pub(crate) struct Entry {
 }
 
 impl Field {
-    /// Makes the table entries. `names` are the names of all fields.
+    /// `names` are the names of all fields.
     pub(crate) fn entry(&self, names: &[String]) -> syn::Result<Entry> {
         let span = self.ident.as_ref().map_or(self.ty.span(), Spanned::span);
         let Some(own) = &self.path else {
@@ -109,14 +111,17 @@ impl Field {
         };
         let member = self.member(names, span);
         let member = member.map_err(|e| Error::new(span, e))?;
-        let path = path(own);
         let is_sorted = self.sorted.is_present();
+        let attributes = own.split(' ').count();
+        let is_text = self.list.is_present() || attributes > 1;
+        let words = if is_text { attributes } else { 0 };
         let ty = &self.ty;
-        let value = quote!(<#ty as crate::xml::read::ReadField>::Value);
+        let ty = quote!(<#ty as crate::xml::read::ReadField>::Value);
+        let location = location(own, &ty);
         let binding = quote! {
-            path: #path,
+            #location
+            words: #words,
             is_sorted: #is_sorted,
-            variants: <#value as crate::xml::binding::Bindings>::BINDINGS,
         };
         Ok(Entry { member, binding })
     }
@@ -135,12 +140,6 @@ impl Field {
         let values = valued(self.values.as_deref(), names, |t| Ok(words(t)))?;
         let format = format(self.format.as_deref(), names, span)?;
         let unique = self.unique.is_present();
-        let attributes = self.path.iter().flat_map(|path| path.split(' ')).count();
-        let words = if self.list.is_present() || attributes > 1 {
-            attributes
-        } else {
-            0
-        };
         Ok(quote!(crate::rules::Member {
             name: #name,
             role: #role,
@@ -150,7 +149,6 @@ impl Field {
             values: #values,
             format: #format,
             unique: #unique,
-            words: #words,
             most: &[],
         }))
     }
@@ -162,7 +160,6 @@ impl Variant {
         self.fields.fields.first()
     }
 
-    /// Whether the value is in a `Box`.
     pub(crate) fn is_boxed(&self) -> bool {
         let Some(syn::Type::Path(ty)) = self.ty() else {
             return false;
@@ -170,11 +167,14 @@ impl Variant {
         ty.path.segments.last().is_some_and(|it| it.ident == "Box")
     }
 
-    /// Makes the table entries of a variant of a choice.
     pub(crate) fn entry(&self) -> syn::Result<Entry> {
         let error = |e: String| Error::new(self.ident.span(), e);
         let own = self.path.as_deref();
-        let path = path(own.ok_or_else(|| error("expected `path`".to_owned()))?);
+        let own = own.ok_or_else(|| error("expected `path`".to_owned()))?;
+        let ty = self
+            .ty()
+            .ok_or_else(|| error("expected a value".to_owned()))?;
+        let location = location(own, &quote!(#ty));
         let name = self.ident.to_string();
         let most = valued(self.most.as_deref(), &[], |t| {
             let most: usize = t.parse().map_err(|_| format!("`{t}` is not a number"))?;
@@ -191,13 +191,12 @@ impl Variant {
             values: &[],
             format: #format,
             unique: false,
-            words: 0,
             most: #most,
         });
         let binding = quote! {
-            path: #path,
+            #location
+            words: 0,
             is_sorted: false,
-            variants: &[],
         };
         Ok(Entry { member, binding })
     }

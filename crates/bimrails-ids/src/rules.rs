@@ -8,7 +8,7 @@ use crate::format::Format;
 pub(crate) struct Cx<'a> {
     /// Role of the value, from the annotation `role`.
     pub(crate) role: &'static str,
-    /// The fields of the struct that have a value. Only `notices` knows them.
+    /// The fields of the struct that have a value.
     pub(crate) fields: &'a [Present<'a>],
 }
 
@@ -49,7 +49,6 @@ pub(crate) fn holds(cond: Cond, cx: &Cx<'_>) -> Option<&'static Clause> {
 /// Values with conditions. The first one whose condition holds applies.
 pub(crate) type Valued<T> = &'static [(Clause, T)];
 
-/// The value that applies, if any.
 pub(crate) fn value<T: Copy>(rule: Valued<T>, cx: &Cx<'_>) -> Option<T> {
     let mut rule = rule.iter();
     rule.find(|(clause, _)| clause.holds(cx)).map(|(_, v)| *v)
@@ -63,15 +62,9 @@ pub(crate) struct Member {
     pub(crate) holds: Holds,
     pub(crate) forbidden: Cond,
     pub(crate) required: Cond,
-    /// The allowed texts, if they are not all of the value list.
     pub(crate) values: Valued<&'static [&'static str]>,
-    /// How the text has to look.
     pub(crate) format: Valued<Format>,
-    /// Whether no two values in a document should be the same.
     pub(crate) unique: bool,
-    /// How many words the text has, because the file separates them by spaces; 0 for any
-    /// text.
-    pub(crate) words: usize,
     /// How many values of this variant a field may have; without a value, any number.
     pub(crate) most: Valued<usize>,
 }
@@ -79,13 +72,10 @@ pub(crate) struct Member {
 /// How many values a member holds.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Holds {
-    /// A field that always has a value.
-    Always,
     /// A field with at most one value.
     One,
     /// A field with several values.
     Many,
-    /// A variant of a choice.
     Variant,
 }
 

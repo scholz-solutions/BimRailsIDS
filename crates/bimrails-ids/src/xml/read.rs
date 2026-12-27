@@ -1,5 +1,3 @@
-//! Reads IDS XML into the model.
-
 use super::binding::{Binding, Bindings, variant};
 use super::tree::{self, Element};
 use crate::Error;
@@ -8,15 +6,16 @@ use crate::model::Document;
 impl Document {
     /// Reads an IDS document.
     ///
-    /// `data` is the content of a file, or its text. The encoding is that of the byte order
-    /// mark, UTF-8 if that fits, or else the one named in the XML declaration.
+    /// `data` is the content of a file, or its text. The encoding is UTF-16 if the first bytes
+    /// say so, UTF-8 if that fits, or else the one named in the XML declaration.
     ///
-    /// Nothing is required. Elements can be in any order. Unknown elements and comments are
-    /// ignored, and missing when the document is written again. If an element that may occur
-    /// once is repeated, the first one counts. Values that IDS does not allow are kept.
+    /// Every field can be missing, and elements can be in any order. Unknown elements, unknown
+    /// attributes and comments are ignored, and missing when the document is written again. If the
+    /// model has room for only one of several elements, the first one counts. Values that IDS does
+    /// not allow are kept.
     ///
-    /// Errors in the XML are not repaired. Only a lone `&` in a text is accepted. Entities that a
-    /// DOCTYPE defines are not supported.
+    /// Errors in the XML are not repaired. The parser tolerates a few, e.g. a lone `&` in a text.
+    /// Entities that a DOCTYPE defines are not supported.
     ///
     /// # Errors
     ///
@@ -44,6 +43,8 @@ fn check_version(root: &Element) -> Result<(), Error> {
     let location = attributes.find(|it| it.name == "@xsi:schemaLocation");
     let address = location.and_then(|it| it.text.split_once("standards.buildingsmart.org/IDS/"));
     let number = address.and_then(|(_, rest)| rest.split('/').next());
+    // The addresses of the first drafts end with, for example, `IDS/ids_09.xsd`.
+    let number = number.map(|it| it.trim_start_matches("ids_").trim_end_matches(".xsd"));
     match number.filter(|it| it.starts_with(|c: char| c.is_ascii_digit())) {
         Some(number) if number != tree::VERSION => {
             let supported = tree::VERSION;
@@ -71,7 +72,7 @@ impl<T: Read + Default> ReadField for T {
     type Value = T;
 
     fn read_field(binding: &Binding, element: &Element) -> Self {
-        read_values(binding, binding.path, element, 1)
+        read_values(binding, binding.above, element, 1)
             .pop()
             .unwrap_or_default()
     }
@@ -81,7 +82,7 @@ impl<T: Read> ReadField for Option<T> {
     type Value = T;
 
     fn read_field(binding: &Binding, element: &Element) -> Self {
-        read_values(binding, binding.path, element, 1).pop()
+        read_values(binding, binding.above, element, 1).pop()
     }
 }
 
@@ -89,25 +90,23 @@ impl<T: Read> ReadField for Vec<T> {
     type Value = T;
 
     fn read_field(binding: &Binding, element: &Element) -> Self {
-        read_values(binding, binding.path, element, usize::MAX)
+        read_values(binding, binding.above, element, usize::MAX)
     }
 }
 
-/// Reads up to `most` values below `element`, to which `path` leads.
+/// Reads up to `most` values below `element`, to which the names `above` them lead.
 fn read_values<T: Read>(
     binding: &Binding,
-    path: &[&str],
+    above: &[&str],
     element: &Element,
     most: usize,
 ) -> Vec<T> {
-    let children = element.children.iter();
-    let (name, below) = match path {
-        [last] => return read_last(binding, last, element, most),
-        [name, below @ ..] => (name, below),
-        [] => return Vec::new(),
+    let [name, below @ ..] = above else {
+        return read_last(binding, element, most);
     };
     // Of a repeated element that should exist only once, the first one counts.
-    let is_repeated = binding.is_repeated() && below.len() == 1;
+    let is_repeated = binding.is_repeated() && below.is_empty();
+    let children = element.children.iter();
     let found = children
         .filter(|it| it.name == *name)
         .take(if is_repeated { most } else { 1 });
@@ -116,21 +115,23 @@ fn read_values<T: Read>(
         .collect()
 }
 
-/// Reads up to `most` values, for which `name` is the last one of the path.
-fn read_last<T: Read>(binding: &Binding, name: &str, holder: &Element, most: usize) -> Vec<T> {
+/// Reads up to `most` values directly in `holder`.
+fn read_last<T: Read>(binding: &Binding, holder: &Element, most: usize) -> Vec<T> {
+    let name = binding.last;
     let read_text = |text| T::read(&Element::with_text("", text));
     let mut children = holder.children.iter();
-    if binding.member.words > 1 {
+    if binding.words > 1 {
         // The attributes are `minOccurs` and `maxOccurs`, whose default in XML Schema is 1.
         let texts = name.split(' ').map(|name| {
             let mut children = holder.children.iter();
             let found = children.find(|it| it.name == name);
-            found.map_or("1", |found| found.text.trim_ascii())
+            let text = found.map(|found| found.text.trim_ascii());
+            text.filter(|text| !text.is_empty()).unwrap_or("1")
         });
         let text = texts.collect::<Vec<_>>().join(" ");
         return read_text(text).into_iter().collect();
     }
-    if binding.member.words == 1 {
+    if binding.words == 1 {
         let Some(found) = children.find(|it| it.name == name) else {
             return Vec::new();
         };
@@ -139,7 +140,7 @@ fn read_last<T: Read>(binding: &Binding, name: &str, holder: &Element, most: usi
             .filter_map(|word| read_text(word.to_owned()))
             .collect();
     }
-    let variants = binding.variants;
+    let variants = binding.inner;
     let found = children.filter(|it| match name {
         "*" => variant(variants, it).is_some(),
         name => it.name == name,

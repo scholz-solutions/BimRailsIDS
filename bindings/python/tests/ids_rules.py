@@ -62,10 +62,10 @@ COUNT = r"[ \t\r\n]*[0-9]+[ \t\r\n]*"
 LIMITS = {base: ["pattern", "enumeration", *BOUNDS] for base in LITERALS}
 LIMITS["string"] = ["pattern", "enumeration", *LENGTHS]
 LIMITS["boolean"] = ["pattern"]
-# The limits whose value has a form that depends on the type.
+# The elements of all limits.
 WITH_TYPE = [f"{{{XS}}}{it}" for it in ["pattern", "enumeration", *BOUNDS, *LENGTHS]]
-# Only the audit tool has these (`XsRestriction.g.cs`). It checks no more of an `xs:anyURI`
-# than that it has no spaces, and the documentation says nothing about it.
+# Only the audit tool has these (`XsRestriction.g.cs`). It only checks that an `xs:anyURI`
+# is not empty and has no white space, and the documentation says nothing about it.
 LITERALS |= {"float": LITERALS["double"], "decimal": _NUMBER}
 LIMITS |= {"float": LIMITS["double"], "decimal": LIMITS["double"]}
 LIMITS["anyURI"] = LIMITS["string"]
@@ -130,8 +130,8 @@ def is_contradiction(
 ) -> bool | None:
     """Whether a lower and an upper limit leave no value, although each of them is right.
 
-    Returns `None` if libxml2 and xmlschema disagree, or if only one of the limits has a time
-    zone. The order of these two is open, but neither program says so.
+    Returns `None` if libxml2 and xmlschema disagree, and for durations and times with a time
+    zone, which the library does not compare.
     """
     limits = (low, high)
     if least == "minLength":
@@ -140,10 +140,10 @@ def is_contradiction(
         return is_right and int(low) > int(high)
     if not all(is_literal(base, it) for it in limits):
         return False
-    if base in {"date", "dateTime", "time"}:
-        zones = [re.search(r"(Z|[+-]\d{2}:\d{2})$", it) is None for it in limits]
-        if zones[0] != zones[1]:
-            return None
+    is_moment = base in {"date", "dateTime", "time"}
+    has_zone = is_moment and any(re.search(_ZONE[:-1] + "$", it) for it in limits)
+    if base == "duration" or has_zone:
+        return None
     # Only the documentation allows a plus sign here, see above.
     schema = _restriction(base, **{least: low.lstrip("+"), most: high.lstrip("+")})
     is_wrong = not _is_schema(schema)

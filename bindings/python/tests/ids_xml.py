@@ -8,7 +8,7 @@ from lxml import etree
 SCHEMA_LOCATION = f"{{{XSI}}}schemaLocation"
 APPLICABILITY = f"{{{IDS}}}applicability"
 RESTRICTION = f"{{{XS}}}restriction"
-# The elements with a text. In all others, white space means nothing.
+# The elements with a text, besides the children of `info`.
 TEXTS = {f"{{{IDS}}}simpleValue", f"{{{XS}}}documentation"}
 INFO = f"{{{IDS}}}info"
 
@@ -27,7 +27,6 @@ def location(version: str) -> str:
 
 
 def parent(node: etree._Element) -> etree._Element:
-    """The element that contains another one."""
     return next(node.iterancestors())
 
 
@@ -38,12 +37,10 @@ def find(node: etree._Element, path: str) -> list[etree._Element]:
 
 
 def direct_text(node: etree._Element) -> str:
-    """The text directly in an element."""
     return "".join([node.text or "", *(it.tail or "" for it in node)])
 
 
 def has_text(node: etree._Element) -> bool:
-    """Whether the element is one with a text."""
     above = next(node.iterancestors(), None)
     return node.tag in TEXTS or (above is not None and above.tag == INFO)
 
@@ -64,7 +61,7 @@ def _attributes(node: etree._Element) -> dict[str, str]:
 def content(node: etree._Element) -> Content:
     """All that an element says, without what has no meaning.
 
-    That is the choice of the prefixes, white space between the elements, comments, the
+    That is the choice of the prefixes, white space between elements and words, comments, the
     default of `minOccurs` and `maxOccurs`, an empty list of requirements, and the order
     of the different kinds of limits in a restriction.
     """

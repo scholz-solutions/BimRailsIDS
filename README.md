@@ -5,8 +5,8 @@ Read, edit and write IDS files in Python and Rust.
 [IDS](https://github.com/buildingSMART/IDS/blob/development/Documentation/UserManual/README.md)
 (Information Delivery Specification) is the format of buildingSMART for requirements on
 the information in IFC models. IFC is the open format for building models. An IDS file can say, for
-example, that every wall needs a fire rating. BimRailsIDS supports IDS 1.0, the only final
-version ([drafts](https://github.com/scholz-solutions/BimRailsIDS/blob/main/docs/ids/README.md#versions)).
+example, that every wall needs a fire rating. BimRailsIDS supports IDS 1.0, the only
+[final version](https://github.com/scholz-solutions/BimRailsIDS/blob/main/docs/ids/README.md#versions).
 
 It can:
 
@@ -67,7 +67,7 @@ for notice in document.notices():
 Path("fire.ids").write_bytes(document.to_xml())
 ```
 
-The same types serve in Rust. This program reads the file and lists the names of its specifications:
+The types are the same in Rust. This program reads the file and lists the names of its specifications:
 
 ```rust
 use std::error::Error;
@@ -95,8 +95,8 @@ fn main() -> Result<(), Box<dyn Error>> {
   [`__init__.py`](https://github.com/scholz-solutions/BimRailsIDS/blob/main/bindings/python/python/bimrails_ids/__init__.py)
 - [Model](https://github.com/scholz-solutions/BimRailsIDS/blob/main/docs/model/README.md): diagram of the types and their relations
 - [IDS](https://github.com/scholz-solutions/BimRailsIDS/blob/main/docs/ids/README.md): what the standard is for, its versions, structure and rules
-- [The house of Max Mustermann](https://github.com/scholz-solutions/BimRailsIDS/blob/main/examples/family_house/README.md):
-  what belongs in which model of a family house, with one IDS file for each model
+- [Example](https://github.com/scholz-solutions/BimRailsIDS/blob/main/examples/family_house/README.md): IDS files for the
+  four models of a family house
 - [Architecture](https://github.com/scholz-solutions/BimRailsIDS/blob/main/docs/architecture.md): how the code is organised
 
 ## Contributing

@@ -1,5 +1,3 @@
-//! The error type of the library.
-
 use std::fmt;
 
 /// An error while reading or writing a document. Its text names the place and the problem,

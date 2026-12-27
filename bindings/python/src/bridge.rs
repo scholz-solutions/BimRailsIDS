@@ -1,12 +1,16 @@
 //! Converts the values of the model to Python and back.
 
-use bimrails_ids::{Part, edit, find_all};
+use bimrails_ids::{NoticeKind, Part, edit, find_all};
 use pyo3::IntoPyObjectExt;
 use pyo3::conversion::FromPyObjectOwned;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::pybacked::PyBackedStr;
 use pyo3::types::{PyDict, PyString, PyTuple};
+
+use crate::model::KINDS;
+#[cfg(feature = "stubs")]
+use crate::model::KINDS_HINT;
 
 // It is defined in Python, because the stubs would not contain an exception from here.
 pyo3::import_exception!(bimrails_ids, Error);
@@ -16,7 +20,7 @@ pub trait Bridge: Sized {
     type Object;
 
     fn to_python(self) -> Self::Object;
-    fn from_python(value: Self::Object) -> PyResult<Self>;
+    fn from_python(value: Self::Object) -> Self;
 }
 
 impl Bridge for String {
@@ -26,69 +30,49 @@ impl Bridge for String {
         self
     }
 
-    fn from_python(value: Self) -> PyResult<Self> {
-        Ok(value)
+    fn from_python(value: Self) -> Self {
+        value
     }
 }
 
-/// A value whose names the library defines, in Python a `str`. The type hint lists them.
+impl Bridge for NoticeKind {
+    type Object = Kind;
+
+    fn to_python(self) -> Kind {
+        Kind(self)
+    }
+
+    fn from_python(value: Kind) -> Self {
+        value.0
+    }
+}
+
+/// The kind of a notice, in Python a `str` with its name. The type hint lists the names.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Name<T>(pub T);
+pub struct Kind(NoticeKind);
 
-/// A type with such names.
-pub trait Named: Copy + 'static {
-    const ALL: &[Self];
-
-    fn name(self) -> &'static str;
-
-    #[cfg(feature = "stubs")]
-    const NAMES: pyo3::inspect::PyStaticExpr;
-}
-
-/// Implements [`Named`] for an enum with these variants.
-macro_rules! named {
-    ($type:ident: $($variant:ident)*) => {
-        impl crate::bridge::Named for $type {
-            const ALL: &[Self] = &[$(Self::$variant),*];
-
-            fn name(self) -> &'static str {
-                Self::name(self)
-            }
-
-            #[cfg(feature = "stubs")]
-            const NAMES: pyo3::inspect::PyStaticExpr = pyo3::type_hint_subscript!(
-                pyo3::type_hint_identifier!("typing", "Literal"),
-                $(pyo3::inspect::PyStaticExpr::Constant {
-                    value: pyo3::inspect::PyStaticConstant::Str($type::$variant.name()),
-                }),*
-            );
-        }
-    };
-}
-pub(crate) use named;
-
-impl<'py, T: Named> IntoPyObject<'py> for Name<T> {
+impl<'py> IntoPyObject<'py> for Kind {
     type Target = PyString;
     type Output = Bound<'py, PyString>;
     type Error = PyErr;
     #[cfg(feature = "stubs")]
-    const OUTPUT_TYPE: pyo3::inspect::PyStaticExpr = T::NAMES;
+    const OUTPUT_TYPE: pyo3::inspect::PyStaticExpr = KINDS_HINT;
 
     fn into_pyobject(self, py: Python<'py>) -> PyResult<Self::Output> {
-        Ok(PyString::new(py, self.0.name()))
+        Ok(PyString::new(py, self.0.as_str()))
     }
 }
 
-impl<T: Named> FromPyObject<'_, '_> for Name<T> {
+impl FromPyObject<'_, '_> for Kind {
     type Error = PyErr;
     #[cfg(feature = "stubs")]
-    const INPUT_TYPE: pyo3::inspect::PyStaticExpr = T::NAMES;
+    const INPUT_TYPE: pyo3::inspect::PyStaticExpr = KINDS_HINT;
 
     fn extract(object: Borrowed<'_, '_, PyAny>) -> PyResult<Self> {
         let name: PyBackedStr = object.extract()?;
-        let found = T::ALL.iter().find(|value| value.name() == &*name);
-        found.map(|value| Self(*value)).ok_or_else(|| {
-            let names: Vec<_> = T::ALL.iter().map(|value| value.name()).collect();
+        let found = KINDS.iter().find(|kind| kind.as_str() == &*name);
+        found.map(|kind| Self(*kind)).ok_or_else(|| {
+            let names: Vec<_> = KINDS.iter().map(|kind| kind.as_str()).collect();
             let names = names.join("`, `");
             PyValueError::new_err(format!("`{}` must be one of `{names}`", &*name))
         })
@@ -102,8 +86,8 @@ impl<T: Bridge> Bridge for Option<T> {
         self.map(T::to_python)
     }
 
-    fn from_python(value: Self::Object) -> PyResult<Self> {
-        value.map(T::from_python).transpose()
+    fn from_python(value: Self::Object) -> Self {
+        value.map(T::from_python)
     }
 }
 
@@ -114,8 +98,8 @@ impl<T: Bridge> Bridge for Box<T> {
         (*self).to_python()
     }
 
-    fn from_python(value: Self::Object) -> PyResult<Self> {
-        T::from_python(value).map(Self::new)
+    fn from_python(value: Self::Object) -> Self {
+        Self::new(T::from_python(value))
     }
 }
 
@@ -126,7 +110,7 @@ impl<T: Bridge> Bridge for Vec<T> {
         Tuple(self.into_iter().map(T::to_python).collect())
     }
 
-    fn from_python(value: Self::Object) -> PyResult<Self> {
+    fn from_python(value: Self::Object) -> Self {
         value.0.into_iter().map(T::from_python).collect()
     }
 }
@@ -181,9 +165,9 @@ pub enum Replacement<T> {
 
 impl<T> Replacement<T> {
     /// The value, or else a copy of that of the field.
-    pub fn or<F: Bridge<Object = T> + Clone>(self, field: &F) -> PyResult<F> {
+    pub fn or<F: Bridge<Object = T> + Clone>(self, field: &F) -> F {
         match self {
-            Self::None => Ok(field.clone()),
+            Self::None => field.clone(),
             Self::Value(value) => F::from_python(value),
         }
     }
@@ -199,7 +183,6 @@ impl<'py, T: FromPyObjectOwned<'py>> FromPyObject<'_, 'py> for Replacement<T> {
     }
 }
 
-/// The fields of an object by name.
 pub fn fields<'py>(object: &Bound<'py, PyAny>, names: &[&str]) -> PyResult<Bound<'py, PyDict>> {
     let fields = PyDict::new(object.py());
     for name in names {
@@ -280,20 +263,21 @@ impl<'py> Functions<'py> {
     }
 }
 
-/// The error for an object that is no `class` and cannot stand for one.
-pub fn wrong_type(object: &Bound<'_, PyAny>, class: &str) -> PyResult<PyErr> {
+/// The error for an object that is not of one of these types.
+pub fn wrong_type(object: &Bound<'_, PyAny>, types: &[&str]) -> PyResult<PyErr> {
     let own = object.get_type().qualname()?;
-    let reason = format!("`{own}` is no `{class}`, and only a `str` can be a text or number");
-    Ok(PyTypeError::new_err(reason))
+    let types = types.join("`, `");
+    Ok(PyTypeError::new_err(format!(
+        "`{own}` is none of `{types}`"
+    )))
 }
 
 fn part_in<'py, T: Bridge<Object: FromPyObjectOwned<'py>>>(
     object: &Bound<'py, PyAny>,
 ) -> PyResult<T> {
-    T::from_python(object.extract().map_err(Into::into)?)
+    object.extract().map(T::from_python).map_err(Into::into)
 }
 
-/// Converts an error of the library to the exception.
 #[expect(clippy::needless_pass_by_value, reason = "used with `map_err`")]
 pub fn error(error: bimrails_ids::Error) -> PyErr {
     Error::new_err(error.to_string())

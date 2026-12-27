@@ -31,7 +31,7 @@ T = TypeVar("T")
 class Error(ValueError):
     """A document cannot be read or written.
 
-    The text names the field, or the line if the XML is damaged.
+    The text names the field, or else the XML and, if it is known, the line.
     """
 
 
@@ -39,11 +39,10 @@ class Catalogue(Protocol):
     """Offers facets for a document, such as classifications, materials and properties.
 
     Other packages provide it, e.g. for a dictionary of the bSDD or the standards of a company,
-    and editors use it, so that every editor can work with every catalogue. The library itself
-    does not call it and contains no catalogue.
+    and programs for writing IDS files use it. The library itself does not call it.
 
     Settings such as the IFC version and the language belong to the catalogue itself. If it
-    cannot be read, its methods raise an exception, and the editor has to handle it.
+    cannot be read, its methods raise an exception, and the program has to handle it.
     """
 
     def search(self, text: str, /) -> Sequence[CatalogueEntry]:
@@ -63,7 +62,7 @@ class Reviewer(Protocol):
     """A check that knows more than the rules of IDS, for `Document.notices`.
 
     Other packages provide it, e.g. for the classes, properties and data types of IFC or the
-    names that a company has agreed on. The library itself contains no reviewer.
+    names that a company has agreed on.
     """
 
     def objection(
@@ -89,8 +88,8 @@ class Reviewer(Protocol):
 def edit(within: P, kind: type[T], change: Callable[[T], T]) -> P:
     """Changes every value of one class in a document or a part of it, at any depth.
 
-    This includes `within` itself. Inner values are changed before the values that contain
-    them. For example, to add instructions to all required fire ratings::
+    This includes `within` itself. For example, to add instructions to all required fire
+    ratings::
 
         def explain(prop: Property) -> Property:
             if prop.name != Value.Simple("FireRating"):

@@ -1,8 +1,4 @@
-"""The official schema of IDS.
-
-Its licence does not fit that of this repository. The first run downloads it and compares it
-with a pinned checksum.
-"""
+"""The official schema of IDS. README.md explains why the tests download it."""
 
 import hashlib
 import urllib.request

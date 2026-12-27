@@ -86,7 +86,7 @@ A file can be valid by the schema and still be wrong. The sources of these rules
 | A prohibited specification has no requirements. | T, A 204 |
 | An optional specification has requirements. | A 204 |
 | The name of a class is in upper case. In a restriction, `notices` checks the enumerations, but not the patterns. | M, T, A 103 |
-| The classification system is not empty. The library applies this to all names. | A 106 |
+| The classification system is not empty. The library applies this to all names. In a restriction, it checks only the enumerations. | A 106 |
 | A property with a value has a data type. | M, A 203 |
 | An optional property has a data type. | M, A 202 |
 | A prohibited property has neither a value nor a data type. | M, A 202 |
@@ -95,9 +95,9 @@ A file can be valid by the schema and still be wrong. The sources of these rules
 | A restriction has at least one limit. | A 304 |
 | The limits of a restriction fit its `base`, as in the [table above](#values). | G |
 | `length` excludes the other two lengths, and an inclusive limit the exclusive one on the same side. | [XML Schema](https://www.w3.org/TR/xmlschema-2/#minExclusive-coss) |
-| The values of a restriction are written as its `base` demands, e.g. `true` and not `TRUE`. | G |
+| The values of a restriction are written as its `base` demands, e.g. `0.25` and not `0,25`. | G |
 | Patterns are regular expressions of XML Schema. | M |
-| The lower limit of a restriction is not above the upper one, e.g. no minimum of 5 with a maximum of 1. | [XML Schema](https://www.w3.org/TR/xmlschema-2/#rf-minInclusive) |
+| The lower limit of a restriction is not above the upper one, e.g. no minimum of 5 with a maximum of 1. Durations and times with a time zone are not compared. | [XML Schema](https://www.w3.org/TR/xmlschema-2/#rf-minInclusive) |
 | Identifiers are not repeated in a file. The file is still valid. | M |
 
 `notices` does not check these, because they depend on the content of IFC. The IDS-Audit-tool checks
@@ -111,7 +111,7 @@ most of them, and [a reviewer](../guide.md#check-values-with-a-reviewer) can che
 | The larger object fits the relation. | A 201 |
 | The applicability and the requirements can apply to the same class. | T, A 201 |
 
-A model is valid IFC, and a checker does not look for errors in it
+IDS assumes that a model is valid IFC, so a checker does not have to look for other errors in it
 ([manual](https://github.com/buildingSMART/IDS/blob/development/Documentation/UserManual/specifications.md)).
 
 ## Contradictions in the sources
@@ -119,8 +119,8 @@ A model is valid IFC, and a checker does not look for errors in it
 | Topic | Sources | In the library |
 | --- | --- | --- |
 | requirements in a prohibited specification | The manual says that they are ignored. A test case and the IDS-Audit-tool say that the file is invalid. | not allowed |
-| patterns for numbers | The table of data types allows them. Test cases treat them as invalid ([issue 476](https://github.com/buildingSMART/IDS/issues/476), open in December 2026). | allowed |
-| true and false | The manual writes `TRUE`. The table of data types and the test cases have `true`. | `true` in a restriction with the base `xs:boolean`; a single value is not checked without [a reviewer](../guide.md#check-values-with-a-reviewer) |
+| patterns for numbers | The table of data types allows them. Two test cases with a pattern for a number are invalid, but their `base` is also `xs:string` ([issue 476](https://github.com/buildingSMART/IDS/issues/476), open in December 2026). | allowed |
+| true and false | The manual writes `TRUE`. The table of data types and the test cases have `true`. | not checked; [a reviewer](../guide.md#check-values-with-a-reviewer) can do it |
 | restriction as a data type | The manual allows it. The schema does not. | not possible |
 | number of relations of `PartOf` | The manual names 6. The schema has 5 values, because one of them combines two. | 5 values |
 
@@ -134,9 +134,8 @@ sets rules for programs that write IDS files:
 | --- | --- | --- |
 | Read and write only valid files. Tell the user about every repair. | `notices` says whether the document is valid. | Show the notices, and do not pass on a file that has any except `repeated`. Whether an `objection` matters depends on the reviewer. |
 | No extensions of your own. | It writes nothing that IDS does not have. | Store additional data elsewhere. |
-| No loss of data. | It keeps all content that IDS has, and drops [the rest](../guide.md#what-gets-lost). | Keep the original file if it may contain more. |
+| No loss of data. | It keeps the content that IDS documents, and drops [the rest](../guide.md#what-gets-lost). | Keep the original file if it may contain more. |
 | Keep the order of the schema. | `to_xml` does this. | |
 
-The library repairs some errors without a notice, such as a wrong order of the elements or characters that
-XML does not allow. [What gets lost](../guide.md#what-gets-lost) lists them. If your users have to know about each
-one, validate the file against the schema before you read it.
+The library corrects some errors without a notice, such as a wrong order of the elements. If your users have to know
+about each one, validate the file against the schema before you read it.

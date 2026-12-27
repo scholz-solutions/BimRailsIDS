@@ -1,12 +1,9 @@
-//! Writes the model as IDS XML.
-
-use super::binding::{Binding, variant};
+use super::binding::{Binding, Bindings, variant};
 use super::tree::{self, Element};
 use crate::Error;
-use crate::format::is_xml_char;
+use crate::format::wrong_char;
 use crate::model::Document;
 use crate::node::{Node, Path};
-use crate::rules::Member;
 
 impl Document {
     /// Writes the document as IDS XML.
@@ -26,148 +23,100 @@ impl Document {
     ///
     /// If XML cannot represent the content. This is the case for characters that XML does
     /// not allow, such as most control characters, for an IFC version that is empty or
-    /// contains a space, and for a usage outside of IDS that is not two words.
+    /// contains white space, and for a usage outside of IDS that is not two words.
     pub fn to_xml(&self) -> Result<String, Error> {
-        check(self, &Path::Document)?;
         let mut root = Element::new("ids");
         let location = format!("{ids} {ids}/{}/ids.xsd", tree::VERSION, ids = tree::IDS);
         root.children
             .push(Element::with_text("@xsi:schemaLocation", location));
-        self.write(&mut root);
+        write(self, Self::BINDINGS, &mut root, &Path::Document)?;
         Ok(tree::write(&root))
     }
 }
 
-/// Finds a text that XML cannot represent.
-fn check(node: &dyn Node, path: &Path<'_>) -> Result<(), Error> {
+/// Writes a value into `element`. A choice adds a child element.
+fn write(
+    node: &dyn Node,
+    bindings: &[Binding],
+    element: &mut Element,
+    path: &Path<'_>,
+) -> Result<(), Error> {
+    if let Some(text) = node.text() {
+        if let Some(reason) = wrong_char(text) {
+            return Err(Error::new(path.to_string(), reason));
+        }
+        text.clone_into(&mut element.text);
+    }
     for (member, slot) in node.parts() {
-        let path = path.of_member(member);
-        for (number, value) in slot.values().into_iter().enumerate() {
+        // A choice has bindings for all variants, but only one of them is a part.
+        let mut own = bindings.iter();
+        let Some(binding) = own.find(|it| it.member.name == member.name) else {
+            continue;
+        };
+        let (path, values) = (path.of_member(member), slot.values());
+        if values.is_empty() {
+            continue;
+        }
+        if binding.words > 0 {
+            write_words(binding, &values, element.descend(binding.above), &path)?;
+            continue;
+        }
+        for (number, value) in values.into_iter().enumerate() {
             let path = path.of_value(member, number);
-            check(value, &path)?;
-            if let Some(text) = value.text() {
-                check_text(member, value, text)
-                    .map_err(|reason| Error::new(path.to_string(), reason))?;
+            if binding.last == "*" {
+                write(value, binding.inner, element.descend(binding.above), &path)?;
+                continue;
             }
+            let mut child = Element::new(binding.last);
+            write(value, binding.inner, &mut child, &path)?;
+            if let (true, [above @ .., own]) = (binding.is_repeated(), binding.above) {
+                let mut holder = Element::new(*own);
+                holder.children.push(child);
+                element.descend(above).children.push(holder);
+            } else {
+                element.descend(binding.above).children.push(child);
+            }
+        }
+        if binding.is_sorted {
+            let children = &mut element.descend(binding.above).children;
+            children.sort_by_key(|child| variant(binding.inner, child));
         }
     }
     Ok(())
 }
 
-fn check_text(member: &Member, value: &dyn Node, text: &str) -> Result<(), String> {
-    if let Some(wrong) = text.chars().find(|c| !is_xml_char(*c)) {
-        return Err(format!("XML cannot contain the character {wrong:?}"));
-    }
-    // The file has other texts for the values that IDS has.
-    let options = value.options().unwrap_or_default();
-    let count = member.words;
-    let words = text.split(' ');
-    let is_right = words.clone().count() == count && words.eq(text.split_ascii_whitespace());
-    if count == 0 || options.contains(&text) || is_right {
-        return Ok(());
-    }
-    let words = if count == 1 { "word" } else { "words" };
-    let options = options.join("`, `");
-    Err(format!(
-        "{text:?} is neither one of `{options}` nor {count} {words}"
-    ))
-}
-
-/// A type that can be written into an element. A choice adds a child element.
-pub(crate) trait Write {
-    fn write(&self, element: &mut Element);
-}
-
-/// The values of a field to write.
-pub(crate) trait WriteField {
-    fn values(&self) -> Vec<&dyn Write>;
-}
-
-impl<T: Write> WriteField for T {
-    fn values(&self) -> Vec<&dyn Write> {
-        vec![self]
-    }
-}
-
-impl<T: Write> WriteField for Option<T> {
-    fn values(&self) -> Vec<&dyn Write> {
-        self.iter().map(|value| value as &dyn Write).collect()
-    }
-}
-
-impl<T: Write> WriteField for Vec<T> {
-    fn values(&self) -> Vec<&dyn Write> {
-        self.iter().map(|value| value as &dyn Write).collect()
-    }
-}
-
-/// Writes the fields of a struct into `element`.
-pub(crate) fn write_struct(
-    bindings: &[Binding],
-    fields: &[&dyn WriteField],
-    element: &mut Element,
-) {
-    for (binding, field) in bindings.iter().zip(fields) {
-        write_member(binding, &field.values(), element);
-    }
-}
-
-/// Writes the values of a field, or that of a variant, into `element`.
-pub(crate) fn write_member(binding: &Binding, values: &[&dyn Write], element: &mut Element) {
-    if values.is_empty() {
-        return;
-    }
-    let (above, last) = binding.split_path();
-    if binding.member.words > 0 {
-        write_words(last, values, element.descend(above));
-        return;
-    }
-    for value in values {
-        if last == "*" {
-            value.write(element.descend(above));
-            continue;
-        }
-        let mut child = Element::new(last);
-        value.write(&mut child);
-        if let (true, [above @ .., own]) = (binding.is_repeated(), above) {
-            let mut holder = Element::new(*own);
-            holder.children.push(child);
-            element.descend(above).children.push(holder);
-        } else {
-            element.descend(above).children.push(child);
-        }
-    }
-    if binding.is_sorted {
-        let variants = binding.variants;
-        let children = &mut element.descend(above).children;
-        children.sort_by_key(|child| variant(variants, child));
-    }
-}
-
 /// Writes values into attributes: several into one, or one whose words belong to several.
-fn write_words(names: &'static str, values: &[&dyn Write], holder: &mut Element) {
-    let texts = values.iter().map(|value| {
+fn write_words(
+    binding: &Binding,
+    values: &[&dyn Node],
+    holder: &mut Element,
+    path: &Path<'_>,
+) -> Result<(), Error> {
+    let mut texts = Vec::new();
+    for (number, value) in values.iter().enumerate() {
         let mut element = Element::default();
-        value.write(&mut element);
-        element.text
-    });
-    let text = texts.collect::<Vec<_>>().join(" ");
-    let count = names.split(' ').count();
-    for (name, text) in names.split(' ').zip(text.splitn(count, ' ')) {
-        holder
-            .children
-            .push(Element::with_text(name, text.to_owned()));
+        let path = path.of_value(binding.member, number);
+        write(*value, &[], &mut element, &path)?;
+        let text = element.text;
+        let known = binding.texts.iter().find(|(own, _)| *own == text);
+        let text = known.map_or(text, |(_, text)| (*text).to_owned());
+        let words = text.split(' ');
+        if words.clone().count() != binding.words || !words.eq(text.split_ascii_whitespace()) {
+            let options = value.options().unwrap_or_default().join("`, `");
+            let words = if binding.words == 1 { "word" } else { "words" };
+            let reason = format!(
+                "{text:?} is neither one of `{options}` nor {} {words}",
+                binding.words
+            );
+            return Err(Error::new(path.to_string(), reason));
+        }
+        texts.push(text);
     }
-}
-
-impl Write for String {
-    fn write(&self, element: &mut Element) {
-        self.clone_into(&mut element.text);
-    }
-}
-
-impl<T: Write> Write for Box<T> {
-    fn write(&self, element: &mut Element) {
-        (**self).write(element);
-    }
+    let text = texts.join(" ");
+    let names = binding.last.split(' ');
+    let texts = text.splitn(names.clone().count(), ' ');
+    let attributes = names.zip(texts.map(str::to_owned));
+    let attributes = attributes.map(|(name, text)| Element::with_text(name, text));
+    holder.children.extend(attributes);
+    Ok(())
 }

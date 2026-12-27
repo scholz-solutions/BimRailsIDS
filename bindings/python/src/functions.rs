@@ -1,4 +1,5 @@
-//! The functions of the Python module that work on any part of a document.
+//! The functions of the Python module that work on any part of a document. The Python package
+//! wraps them to add the types.
 
 use pyo3::prelude::*;
 use pyo3::types::{PyTuple, PyType};
@@ -6,8 +7,7 @@ use pyo3::types::{PyTuple, PyType};
 use crate::bridge::Functions;
 use crate::model::{PyDocument, functions};
 
-/// Replaces every value of the class `kind` by the result of `change`. The
-/// Python package wraps this function to add the types.
+/// Replaces every value of the class `kind` by the result of `change`.
 #[pyfunction(name = "_edit")]
 pub fn edit<'py>(
     within: &Bound<'py, PyAny>,
@@ -18,8 +18,7 @@ pub fn edit<'py>(
     (functions_of(within)?.changed)(within, &|part| edit(part, change))
 }
 
-/// Returns all values of the class `kind`. The Python package wraps this function
-/// to add the types.
+/// Returns all values of the class `kind`.
 #[pyfunction(name = "_find_all")]
 pub fn find_all<'py>(
     within: &Bound<'py, PyAny>,

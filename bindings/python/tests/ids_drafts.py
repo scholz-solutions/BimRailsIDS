@@ -119,7 +119,7 @@ CLOSE = {
         ["", "", "-"], ["P1Y", "P11M", "P1D", "PT23H", "PT61M", "PT1H"]
     ),
 }
-# Parts of regular expressions. libxml2 does not know the escapes that are missing here.
+# Parts of regular expressions.
 PARTS = [*"ab09|()?*+{}[]^-.,$/ &é", r"\d", r"\p{L}", r"\P{Nd}", r"\p{IsBasicLatin}"]
 PARTS += [r"\i", r"\c", r"\W", r"\n", r"\.", r"\-", r"\\", r"\/", r"\1", r"\b", r"\a"]
 PARTS += [
@@ -356,7 +356,6 @@ class _Drafts:
 
 @st.composite
 def drafts(draw: st.DrawFn, flaws: list[str] = FLAWS) -> Document:
-    """Documents that are complete or nearly so."""
     return _Drafts(draw, flaws).document()
 
 

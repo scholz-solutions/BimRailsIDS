@@ -13,7 +13,8 @@ functions. The [documentation of the standard](ids/README.md) explains the terms
 - [Check values with a reviewer](#check-values-with-a-reviewer)
 - [Look something up in a catalogue](#look-something-up-in-a-catalogue)
 - [From a table and back](#from-a-table-and-back)
-- [Merge files](#merge-files)
+- [Merge, split and compare files](#merge-split-and-compare-files)
+- [Fill in a template](#fill-in-a-template)
 - [Check a file with the IDS-Audit-tool](#check-a-file-with-the-ids-audit-tool)
 - [What gets lost](#what-gets-lost)
 - [Errors](#errors)
@@ -30,25 +31,26 @@ from pathlib import Path
 
 import bimrails_ids as ids
 
-document = ids.Document.from_xml(Path("requirements.ids").read_bytes())  # any IDS file
+document = ids.Document.from_xml(Path("fire.ids").read_bytes())
 info = document.info.__replace__(date="2026-12-31", milestone="Tender")
 document = document.__replace__(info=info)
 Path("copy.ids").write_bytes(document.to_xml())
 ```
 
+`fire.ids` is the file from the [README](../README.md#usage). Any other IDS file works too, e.g. one of the
+[examples of buildingSMART](https://github.com/buildingSMART/IDS/tree/development/Examples).
+
 All objects are immutable. `__replace__` returns a copy with other values; from Python 3.13 on, you can
 write `copy.replace(document, info=info)` instead. To add or remove a part of a list, pass the whole new
-list. Only `Facet`, `Value` and `Notice` have no `__replace__`: create a new one.
+list. Only `Facet` and `Value` have no `__replace__`: create a new one.
 
 Read the file as bytes, not as text: `from_xml` finds out the encoding. It accepts elements in a
-wrong order. Errors in the XML itself are not repaired: they raise an [`Error`](#errors). Values that
+wrong order. A damaged file raises an [`Error`](#errors). Values that
 IDS does not allow stay in the document as they are, and [`notices`](#see-what-is-missing-or-wrong)
 reports them.
 
-Elements and attributes that are not part of IDS, such as those of a vendor, are dropped on reading and
-therefore missing when you write the document. [What gets lost](#what-gets-lost) has the details.
-
-You can write a document that is still incomplete and read it again later.
+Content that is not part of IDS is missing in the new file ([what gets lost](#what-gets-lost)). You can also write a
+document that is still incomplete.
 
 ## Find and edit values
 
@@ -218,15 +220,15 @@ match the name `DT01`.
 | `usage` | In the file | Meaning |
 | --- | --- | --- |
 | `required` (default) | `minOccurs="1" maxOccurs="unbounded"` | The model needs at least one such object. All of them have to meet the requirements. |
-| `optional` | `minOccurs="0" maxOccurs="unbounded"` | The model may have no such object. All that it has have to meet the requirements. |
+| `optional` | `minOccurs="0" maxOccurs="unbounded"` | The model may have no such object. All that it has have to meet the requirements, of which there has to be at least one. |
 | `prohibited` | `minOccurs="0" maxOccurs="0"` | The model must not have such an object. There are no requirements. |
 
 Use `optional` if a file is for several models, and not each of them contains such objects. This example
-leaves the prohibited specifications as they are:
+leaves all others as they are:
 
 ```python
 def not_in_every_model(specification: ids.Specification) -> ids.Specification:
-    if specification.usage != "required":
+    if specification.usage != "required" or not specification.requirements:
         return specification
     return specification.__replace__(usage="optional")
 
@@ -302,7 +304,7 @@ checks and what it does not.
 `notices` only knows the rules of IDS. A `Reviewer` adds other knowledge, e.g. the content of IFC or the names
 that a company has agreed on. It is an object with one method, which returns what speaks against a text, or
 `None` if the text is right or the reviewer does not know. This one uses the tables of
-[IfcOpenShell](https://docs.ifcopenshell.org), which has to be installed:
+[IfcOpenShell](https://docs.ifcopenshell.org), which you can install with `pip install ifcopenshell`:
 
 ```python
 from functools import cache
@@ -365,10 +367,10 @@ internet, load it before, or keep what the service has answered. If the reviewer
 
 ## Look something up in a catalogue
 
-An editor should offer people what they can choose from, instead of an empty text field. A `Catalogue` provides
-this, e.g. from a dictionary of the
+A program for writing IDS files should offer people what they can choose from, instead of an empty text field. A
+`Catalogue` provides this, e.g. from a dictionary of the
 [bSDD](https://github.com/buildingSMART/bSDD/blob/master/Documentation/bSDD%20API.md), the content of IFC or the
-standards of a company. The library defines only the two methods, so that every editor can work with every
+standards of a company. The library defines only the two methods, so that every program can work with every
 catalogue. It contains no catalogue and never calls one.
 
 | Method | Returns |
@@ -376,8 +378,8 @@ catalogue. It contains no catalogue and never calls one.
 | `search(text)` | the entries that fit what a person has typed, the best ones first |
 | `details(entry)` | the entry with all that is known about it |
 
-If the catalogue cannot be read, e.g. without a connection, they raise an exception, and the editor has to handle
-it.
+If the catalogue cannot be read, e.g. without a connection, they raise an exception, and the program has to
+handle it.
 
 A `CatalogueEntry` contains what a person has to know, and the `facet` for the document. This catalogue has the
 walls of a company:
@@ -419,29 +421,28 @@ specification = ids.Specification(
 )
 ```
 
-`ifc_classes` helps an editor to offer only what fits the class of a specification, or to add an `Entity` to the
+`ifc_classes` helps a program to offer only what fits the class of a specification, or to add an `Entity` to the
 applicability.
 
-For a catalogue from the bSDD, buildingSMART describes
-[which of its fields belong where in IDS](https://github.com/buildingSMART/bSDD/blob/master/Documentation/bSDD-IFC%20documentation.md).
-Note:
-
-- The address of an entry goes into the `uri` of its classification, material or property. The applicability does
-  not allow it: use `entry.facet.value.__replace__(uri=None)` there.
-- Do not copy the `ifcDataType` of the bSDD to `data_type`. In the dictionary of IFC, it only repeats the general
-  type of the property: `FireRating` has `IfcText` there because it is a text, but IFC uses `IfcLabel`. Leave
-  `data_type` empty, and let a person add it.
-- Each dictionary has its own license. Many reserve all rights.
+The applicability does not allow a `uri`: use `entry.facet.value.__replace__(uri=None)` there.
 
 ## From a table and back
 
-Requirements are often collected in a table. This example makes one specification of each row. An empty cell
-is an empty text and not a missing value, hence the `or None`:
+Requirements are often collected in a table, here in `requirements.csv`:
+
+```csv
+name,identifier,class,set,property,type,value
+Fire rating of walls,ARC-01,IFCWALL,Pset_WallCommon,FireRating,IFCLABEL,REI 90
+```
+
+This example makes one specification of each row. An empty cell is an empty text and not a missing value, hence the
+`or None`. The encoding `utf-8-sig` also reads the files of Excel. In some countries, Excel
+separates the cells by `;`, so pass `delimiter=";"` to `DictReader` there:
 
 ```python
 import csv
 
-with open("requirements.csv", newline="", encoding="utf-8") as file:
+with open("requirements.csv", newline="", encoding="utf-8-sig") as file:
     rows = list(csv.DictReader(file))
 from_table = ids.Document(
     info=ids.Info(title="Requirements from the table"),
@@ -455,7 +456,7 @@ from_table = ids.Document(
                 ids.Property(
                     property_set=row["set"],
                     name=row["property"],
-                    data_type=row["type"],
+                    data_type=row["type"] or None,
                     value=row["value"] or None,
                 )
             ],
@@ -489,7 +490,7 @@ for specification in document.specifications:
             print(specification.name, *map(text, cells), sep=";")
 ```
 
-## Merge files
+## Merge, split and compare files
 
 Each specification is checked on its own, so you can put those of several files into one document:
 
@@ -512,6 +513,57 @@ An identifier can occur in several files. `notices` then reports it as `repeated
 decide whether it is the same specification or needs another identifier. Do not simply number all of them
 again, because other documents may refer to them.
 
+The other way round, this example writes one file for each discipline, if the identifiers start with it, e.g. `ARC-01`:
+
+```python
+parts: dict[str, list[ids.Specification]] = {}
+for specification in merged.specifications:
+    discipline = (specification.identifier or "other").partition("-")[0]
+    parts.setdefault(discipline, []).append(specification)
+for discipline, specifications in parts.items():
+    info = merged.info.__replace__(title=f"Requirements {discipline}")
+    part = ids.Document(info=info, specifications=specifications)
+    Path(f"{discipline}.ids").write_bytes(part.to_xml())
+```
+
+In the same way, you can write one file for each phase with another `milestone`.
+
+Objects with the same content are equal. If every specification has its own identifier, this finds what has changed
+between two versions of a file:
+
+```python
+def by_identifier(path: str) -> dict[str | None, ids.Specification]:
+    document = ids.Document.from_xml(Path(path).read_bytes())
+    return {it.identifier: it for it in document.specifications}
+
+
+old, new = by_identifier("old.ids"), by_identifier("new.ids")
+added = new.keys() - old.keys()
+removed = old.keys() - new.keys()
+changed = [it for it in old.keys() & new.keys() if old[it] != new[it]]
+```
+
+`to_xml` always writes the same document in the same form, so a comparison of the lines of two files, e.g. with Git,
+also shows only real changes.
+
+## Fill in a template
+
+A template can contain placeholders, e.g. for the name of the project. `edit` replaces them in all values:
+
+```python
+def fill_in(value: ids.Value) -> ids.Value:
+    match value:
+        case ids.Value.Simple(text):
+            return ids.Value.Simple(text.replace("{{project}}", "Office Berlin"))
+    return value
+
+
+filled = ids.edit(document, ids.Value, fill_in)
+```
+
+A translation works the same way, with `edit` on `ids.Specification` for `name`, `description` and `instructions`, and on
+each class of a facet for its `instructions`.
+
 ## Check a file with the IDS-Audit-tool
 
 The [IDS-Audit-tool](https://github.com/buildingSMART/IDS-Audit-tool) of buildingSMART knows the IFC schemas
@@ -520,31 +572,31 @@ anyone. It needs the .NET SDK:
 
 ```bash
 dotnet tool install --global ids-tool.CommandLine
-ids-tool audit requirements.ids
+ids-tool audit fire.ids
 ```
 
-In our runs, the exit code was 0 for a file without errors. The
+An exit code of 0 means that the tool found no errors. The
 [developer guide](https://github.com/buildingSMART/IDS/blob/development/Documentation/ImplementersDocumentation/developer-guide.md)
 of IDS also names a [website](https://www.xbim.it/ids) that runs the tool in the browser.
 
 The tool does not replace `notices` either. It accepts, for example, patterns that are no regular
 expressions of XML Schema ([why](architecture.md#patterns)).
 
-Neither of them checks an IFC model. [IfcTester](https://docs.ifcopenshell.org/ifctester.html) does this.
-
 ## What gets lost
 
 A file that is read and written again contains the same data, except for:
 
-- **Content that is not part of IDS**, e.g. elements of a vendor, `xs:totalDigits`, and markup inside of an
-  `xs:documentation`.
+- **Content that is not part of IDS**, e.g. elements of a vendor and `xs:totalDigits`.
+- **Some of the explanations in a restriction:** those of a pattern or another limit, a second one in the same place,
+  and markup, but not its words. Those of the restriction and of its `enumerations` are kept.
+- **Empty elements and attributes** where IDS needs a content, e.g. `<ids:value/>`. They count as missing.
 - **Repeated elements** that may occur only once. The first one counts.
 - **Comments, processing instructions and a `DOCTYPE`.**
-- **Characters that XML does not allow.**
 - **Elements that only a draft of IDS has.** The library reads a file that names no version as 1.0. If it is a
-  draft, `notices` reports the values that are not where 1.0 has them as missing.
+  draft, check it before you use it: `notices` reports only some of the differences.
 
-`notices` does not report what was lost, because it checks the document and not the file.
+`notices` does not report what was lost, because it checks the document and not the file. Characters that XML does
+not allow are kept: `notices` reports them, and `to_xml` fails until you remove them.
 
 The form of the file can change without a change of the data:
 
@@ -557,7 +609,7 @@ The form of the file can change without a change of the data:
 ## Errors
 
 `from_xml` and `to_xml` raise an `ids.Error`, which is a `ValueError`. Its text names the field that cannot be
-written, or the line if the XML is damaged:
+written, or the XML and, if it is known, the line:
 
 ```python
 try:
@@ -582,22 +634,8 @@ A value of a wrong type, such as `data_type=5`, is a `TypeError`.
 
 ### Types
 
-The [model](model/README.md) and the documentation of the standard use the names of Rust. This is what
-they are in Python:
-
-| Rust | Python |
-| --- | --- |
-| struct | immutable class; the constructor takes keyword arguments |
-| enum with content: `Facet`, `Value` | one class per variant, e.g. `Facet.Entity`, with the content in `value` |
-| value list, e.g. `Cardinality` | `str` with the text of the file, e.g. `"required"` |
-| `NoticeKind` | `str` with the name, e.g. `"not allowed"` |
-| `String` | `str` |
-| `Vec` | `tuple`; parameters take any sequence |
-| `Error` | `ids.Error`, a `ValueError` |
-| trait `Catalogue`, `Reviewer` | `typing.Protocol`; a class needs only the methods and no base class |
-
-The documentation of a field names the texts of its value list. The lists accept other texts too,
-because a file may contain them.
+Lists are `tuple`, and parameters take any sequence. The texts of a list, such as `cardinality`, are `str`, and the
+documentation of the field names those that IDS has. Others are accepted too, because a file may contain them.
 
 Documents, their parts and notices can be pickled, for example to send them to another process.
 
@@ -620,8 +658,20 @@ async def read(data: bytes) -> ids.Document:
 
 ## Rust
 
-The names are the same as in Python, except for those in the [table](#types) above. The types of the model
-are in the module `model`. Documents are mutable:
+The names are the same as in Python, and the types of the model are in the module `model`:
+
+| Rust | Python |
+| --- | --- |
+| struct | immutable class; the constructor takes keyword arguments |
+| enum with content: `Facet`, `Value` | one class per variant, e.g. `Facet.Entity`, with the content in `value` |
+| value list, e.g. `Cardinality` | `str` with the text of the file, e.g. `"required"` |
+| `NoticeKind` | `str` with the name, e.g. `"not allowed"` |
+| `String` | `str` |
+| `Vec` | `tuple`; parameters take any sequence |
+| `Error` | `ids.Error`, a `ValueError` |
+| trait `Catalogue`, `Reviewer` | `typing.Protocol`; a class needs only the methods and no base class |
+
+Documents are mutable:
 
 ```rust
 use std::error::Error;
@@ -631,7 +681,7 @@ use bimrails_ids::model::{IfcVersion, Property, Specification};
 use bimrails_ids::{Document, find_all};
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let mut document = Document::from_xml(fs::read("requirements.ids")?)?;
+    let mut document = Document::from_xml(fs::read("fire.ids")?)?;
     document.edit(|specification: &mut Specification| {
         if !specification.ifc_versions.contains(&IfcVersion::Ifc4) {
             specification.ifc_versions.push(IfcVersion::Ifc4);

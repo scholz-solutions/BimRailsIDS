@@ -1,5 +1,3 @@
-//! The port for catalogues, in which people look something up while they write a document.
-
 use std::error::Error;
 
 use crate::model::Facet;
@@ -7,8 +5,8 @@ use crate::model::Facet;
 /// Offers facets for a document, such as classifications, materials and properties, e.g. from a
 /// dictionary of the bSDD or from the standards of a company.
 ///
-/// Other crates implement it, and editors use it, so that every editor can work with every
-/// catalogue. The library itself does not call it and contains no catalogue.
+/// Other crates implement it, and programs for writing IDS files use it. The library itself does
+/// not call it.
 ///
 /// Settings such as the IFC version and the language belong to the catalogue itself.
 pub trait Catalogue {

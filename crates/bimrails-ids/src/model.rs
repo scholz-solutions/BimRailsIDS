@@ -2,12 +2,11 @@
 //!
 //! The types follow the meaning of the data, not the structure of the XML. Each meaning has
 //! one type, no matter where in a document it occurs: a [`Facet`] is the same whether it
-//! selects objects or requires something of them. What the standard does not allow in a place
-//! is still accepted, and [`Document::notices`] finds it.
+//! selects objects or requires something of them.
 //!
-//! Values are kept as they were read, even if the standard does not allow them. That is why
-//! required data is `Option`, numbers and dates are `String`, and value lists have a variant
-//! `Other`.
+//! What the standard does not allow is kept as it was read, and [`Document::notices`] finds it.
+//! That is why required data is `Option`, numbers and dates are `String`, and value lists have a
+//! variant `Other`.
 
 // The crate `bimrails-ids-derive` explains the `ids` annotations.
 

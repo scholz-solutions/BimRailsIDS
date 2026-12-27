@@ -1,22 +1,20 @@
 //! What a person should know about a document: what is missing or wrong in it.
 //!
-//! The rules for the fields are annotations of the model. Only those for the values of a
-//! restriction are here, because they depend on its base. Knowledge beyond IDS comes from a
-//! [`Reviewer`].
+//! The rules for the fields are annotations of the model. Only those for the limits of a
+//! restriction are here, because they depend on its base and on each other. Knowledge beyond
+//! IDS comes from a [`Reviewer`].
 
 use std::any::Any;
 use std::collections::HashMap;
 use std::error::Error;
 use std::fmt;
 
-use crate::format::{Format, is_xml_char};
+use crate::format::{Format, wrong_char};
 use crate::model::{BaseType, Document, Facet, Restriction, Specification};
 use crate::node::{Node, Path, Slot};
 use crate::rules::{self, Clause, Cx, Member, Present, holds};
 
 /// Something in a document that a person should look at.
-///
-/// [`Document::notices`] says with it what is missing or wrong.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Notice {
     /// The path of the field, e.g. `specifications[0].requirements[1].data_type`. Indices
@@ -38,7 +36,8 @@ pub enum NoticeKind {
     Malformed,
     /// IDS does not allow the value here.
     NotAllowed,
-    /// Another part has the same identifier. The file is valid, but programs may confuse them.
+    /// An earlier specification has the same identifier. The file is valid, but programs may
+    /// confuse them.
     Repeated,
     /// A [`Reviewer`] objects to the value.
     Objection,
@@ -47,7 +46,7 @@ pub enum NoticeKind {
 impl NoticeKind {
     /// Returns the name of the kind, e.g. `not allowed`.
     #[must_use]
-    pub const fn name(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Missing => "missing",
             Self::Malformed => "malformed",
@@ -55,6 +54,12 @@ impl NoticeKind {
             Self::Repeated => "repeated",
             Self::Objection => "objection",
         }
+    }
+}
+
+impl fmt::Display for NoticeKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
@@ -67,7 +72,7 @@ impl fmt::Display for Notice {
 /// The port for a check that knows more than the rules of IDS, e.g. the classes, properties
 /// and data types of IFC or the names that a company has agreed on.
 ///
-/// Other crates implement it. The library itself contains no reviewer.
+/// Other crates implement it.
 pub trait Reviewer {
     /// Returns what speaks against a text in a facet, for a person, or `None` if the text is
     /// right or the reviewer does not know.
@@ -94,7 +99,7 @@ pub trait Reviewer {
 }
 
 impl Document {
-    /// Returns what is missing or wrong in the document, in its order.
+    /// Returns what is missing or wrong in the document.
     ///
     /// If there are none, or only those of the kind [`NoticeKind::Repeated`], the file from
     /// [`to_xml`](Self::to_xml) is valid by the schema of IDS. It also follows the rules that
@@ -190,7 +195,6 @@ struct Search<'a> {
     /// The reviewer, until it fails.
     reviewer: Option<&'a dyn Reviewer>,
     failure: Option<Box<dyn Error + Send + Sync>>,
-    /// The current specification.
     specification: Option<&'a Specification>,
     /// The current facet, and how many names its path has.
     facet: Option<(&'a Facet, usize)>,
@@ -260,8 +264,7 @@ impl<'a> Search<'a> {
         path: &Path<'_>,
         cx: &Cx<'_>,
     ) {
-        if let Some(wrong) = text.chars().find(|c| !is_xml_char(*c)) {
-            let text = format!("XML cannot contain the character {wrong:?}");
+        if let Some(text) = wrong_char(text) {
             self.add(path, NoticeKind::Malformed, text);
         }
         let options = rules::value(member.values, cx).or_else(|| value.options());
@@ -360,9 +363,8 @@ impl<'a> Search<'a> {
                 let (low, high) = (low.as_ref()?, high.as_ref()?);
                 // XML Schema allows two equal limits if both or none of them are exclusive.
                 let is_same_kind = other.ends_with("_exclusive") == name.ends_with("_exclusive");
-                let mut orders = format.orders(low, high).into_iter().peekable();
-                let is_wrong = orders.peek().is_some()
-                    && orders.all(|it| it.is_gt() || it.is_eq() && !is_same_kind);
+                let order = format.compare(low, high)?;
+                let is_wrong = order.is_gt() || order.is_eq() && !is_same_kind;
                 is_wrong.then(|| format!("leaves no value, because `{other}` is `{low}`"))
             });
             if let Some(text) = wrong {

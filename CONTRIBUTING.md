@@ -4,7 +4,7 @@ Everyone who takes part follows the [code of conduct](.github/CODE_OF_CONDUCT.md
 
 ## Setup
 
-The easiest way is the dev container: open the repository in VS Code and choose
+The easiest way is the dev container, which needs Docker: open the repository in VS Code and choose
 *Reopen in Container*. It installs all tools except `cargo-deny`, builds the Python extension and sets up
 the Git hooks.
 
@@ -32,18 +32,14 @@ just fmt    # format everything
 just check  # run all hooks and tests
 ```
 
+[How to change something](docs/architecture.md#how-to-change-something) lists what else has to change, e.g. the
+diagram of the model.
+
 The library supports only final versions of IDS. Please do not add a draft, because its content can
 still change.
 
-If you add an entity or a reference to the model, update the diagram in
-[docs/model/README.md](docs/model/README.md) too. No check reports it when it is out of
-date.
-
 ## Tests
 
-All tests are [Hypothesis](https://hypothesis.readthedocs.io) tests that draw files
-from the official schema. Please do not add tests with handwritten examples. The only one is
-[the house of Max Mustermann](examples/family_house/README.md) (`just example`), a
-set of files that uses every type of the model. If you add a type, use it there. The
-[README of the tests](bindings/python/tests/README.md) explains this rule, describes
-each test and shows how to run a part of them and how to reproduce a failure.
+The tests use [Hypothesis](https://hypothesis.readthedocs.io). Please do not add tests with handwritten examples. The
+[README of the tests](bindings/python/tests/README.md) explains why, and how to run a part of them or reproduce a
+failure.

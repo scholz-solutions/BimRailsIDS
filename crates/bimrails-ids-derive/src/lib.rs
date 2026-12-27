@@ -1,23 +1,5 @@
 //! `#[derive(Ids)]`, which connects a type of the model with the XML of IDS through its
-//! `#[ids(...)]` annotations.
-//!
-//! The derive turns the annotations into two static tables, which the library interprets:
-//!
-//! - `crate::rules::Member` holds what the annotations say about the meaning. Together
-//!   with `crate::node` it gives access to the values of the model.
-//! - `crate::xml::binding::Binding` holds where the values are located in the XML. Reading
-//!   and writing use it.
-//!
-//! The annotations are documented at the fields of `annotations::Field` and
-//! `annotations::Variant`, and the syntax of conditions in `condition`.
-//!
-//! What a type stands for depends on its annotations:
-//!
-//! | Type | Meaning |
-//! |---|---|
-//! | struct | an element |
-//! | enum with `path` | a choice of elements |
-//! | enum with `value` | a value list; `other` takes any other text |
+//! `#[ids(...)]` annotations. `docs/architecture.md` explains the tables that it generates.
 
 mod annotations;
 mod condition;
@@ -54,14 +36,12 @@ fn expand(container: &Container) -> Result<TokenStream> {
     })
 }
 
-/// The tables of a type.
 fn tables(name: &Ident, entries: &[Entry]) -> TokenStream {
     let members = entries.iter().map(|entry| &entry.member);
     let bindings = entries.iter().map(|entry| &entry.binding);
     let index = 0..entries.len();
     quote! {
         impl #name {
-            /// What the annotations say about the fields or variants.
             const MEMBERS: &'static [crate::rules::Member] = &[#(#members),*];
         }
 
@@ -76,21 +56,12 @@ fn tables(name: &Ident, entries: &[Entry]) -> TokenStream {
     }
 }
 
-/// Implements reading from `element` and writing into it with these bodies.
-fn read_and_write(name: &Ident, read: &TokenStream, write: &TokenStream) -> TokenStream {
+/// Implements reading from `element` with this body.
+fn read(name: &Ident, body: &TokenStream) -> TokenStream {
     quote! {
         impl crate::xml::read::Read for #name {
             fn read(element: &crate::xml::tree::Element) -> Option<Self> {
-                #read
-            }
-        }
-
-        impl crate::xml::write::Write for #name {
-            fn write(
-                &self,
-                element: &mut crate::xml::tree::Element,
-            ) {
-                #write
+                #body
             }
         }
     }
@@ -103,7 +74,7 @@ fn structure(name: &Ident, fields: &[Field]) -> Result<TokenStream> {
     let tables = tables(name, &entries.collect::<Result<Vec<_>>>()?);
     let index: Vec<_> = (0..fields.len()).collect();
     let bindings = quote!(<Self as crate::xml::binding::Bindings>::BINDINGS);
-    let xml = read_and_write(
+    let xml = read(
         name,
         &quote! {
             Some(Self {
@@ -111,9 +82,6 @@ fn structure(name: &Ident, fields: &[Field]) -> Result<TokenStream> {
                     &#bindings[#index], element,
                 ),)*
             })
-        },
-        &quote! {
-            crate::xml::write::write_struct(#bindings, &[#(&self.#idents),*], element);
         },
     );
     Ok(quote! {
@@ -136,7 +104,7 @@ fn structure(name: &Ident, fields: &[Field]) -> Result<TokenStream> {
 fn choice(name: &Ident, variants: &[Variant]) -> Result<TokenStream> {
     let entries = variants.iter().map(Variant::entry);
     let tables = tables(name, &entries.collect::<Result<Vec<_>>>()?);
-    let (mut reads, mut writes) = (Vec::new(), Vec::new());
+    let mut reads = Vec::new();
     let (mut members, mut parts, mut parts_mut) = (Vec::new(), Vec::new(), Vec::new());
     let bindings = quote!(<Self as crate::xml::binding::Bindings>::BINDINGS);
     for (i, variant) in variants.iter().enumerate() {
@@ -153,21 +121,13 @@ fn choice(name: &Ident, variants: &[Variant]) -> Result<TokenStream> {
         reads.push(quote!(Some(#i) => {
             <#ty as crate::xml::read::Read>::read(element).map(Self::#ident)
         }));
-        writes.push(quote!(Self::#ident(value) => {
-            crate::xml::write::write_member(&#bindings[#i], &[value], element);
-        }));
     }
-    let xml = read_and_write(
+    let xml = read(
         name,
         &quote! {
             match crate::xml::binding::variant(#bindings, element) {
                 #(#reads)*
                 _ => None,
-            }
-        },
-        &quote! {
-            match self {
-                #(#writes)*
             }
         },
     );
@@ -221,21 +181,13 @@ fn value_list(name: &Ident, variants: &[Variant]) -> Result<TokenStream> {
     let Some(other) = other else {
         return Err(Error::new(name.span(), "expected a variant with `other`"));
     };
-    let xml = read_and_write(
+    let xml = read(
         name,
         &quote! {
             Some(match element.text.as_str() {
                 #(#texts => Self::#idents,)*
                 text => Self::from(text),
             })
-        },
-        &quote! {
-            // Rust can also create a known value as `Other`.
-            element.text = match &Self::from(self.as_str()) {
-                #(Self::#idents => #texts,)*
-                Self::#other(text) => text,
-            }
-            .to_owned();
         },
     );
     let list = idents.iter().zip(&values);
@@ -271,7 +223,9 @@ fn value_list(name: &Ident, variants: &[Variant]) -> Result<TokenStream> {
 
         #xml
 
-        impl crate::xml::binding::Bindings for #name {}
+        impl crate::xml::binding::Bindings for #name {
+            const TEXTS: &'static [(&'static str, &'static str)] = &[#((#values, #texts)),*];
+        }
 
         impl crate::node::Node for #name {
             fn text(&self) -> Option<&str> {
